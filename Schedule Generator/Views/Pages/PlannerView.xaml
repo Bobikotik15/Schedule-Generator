@@ -1,0 +1,86 @@
+﻿<UserControl x:Class="Schedule_Generator.Views.Pages.PlannerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="15"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="15"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+       
+
+        <!-- Панель управления -->
+        <materialDesign:Card Grid.Row="2" Padding="15">
+            <StackPanel Orientation="Horizontal"
+                        VerticalAlignment="Center" Cursor="">
+
+                <!-- Режим -->
+                <ComboBox Width="200"
+                          Margin="0,0,10,0"
+                          SelectedItem="{Binding SelectedMode}" Height="32">
+                    <ComboBoxItem Content="Группы"/>
+                    <ComboBoxItem Content="Преподаватели"/>
+                    <ComboBoxItem Content="Кабинеты"/>
+                </ComboBox>
+
+                <!-- Выбор -->
+                <TextBox Width="220"
+                         Margin="0,0,10,0"
+                         materialDesign:HintAssist.Hint="Выбор..." />
+
+                <!-- Неделя -->
+                <ToggleButton Width="120"
+              Height="32"
+              HorizontalAlignment="Left"
+              Margin="10,0,0,0"
+              IsChecked="{Binding IsEvenWeek}">
+                    <ToggleButton.Background>
+                        <LinearGradientBrush EndPoint="0.5,1" StartPoint="0.5,0">
+                            <GradientStop Color="#FFB700FF"/>
+                            <GradientStop Color="#FF820AFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </ToggleButton.Background>
+
+                    <ToggleButton.Style>
+                        <Style TargetType="ToggleButton"
+               BasedOn="{StaticResource MaterialDesignRaisedButton}">
+                            <Setter Property="Content" Value="Чётная"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsChecked" Value="False">
+                                    <Setter Property="Content" Value="Нечётная"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                </ToggleButton>
+            </StackPanel>
+        </materialDesign:Card>
+
+        <!-- Таблица -->
+        <materialDesign:Card Grid.Row="4" Padding="15">
+
+            <DataGrid AutoGenerateColumns="False"
+                      HeadersVisibility="Column"
+                      GridLinesVisibility="All"
+                      RowHeight="80">
+
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Пара" Width="80"/>
+                    <DataGridTextColumn Header="Понедельник" Width="*"/>
+                    <DataGridTextColumn Header="Вторник" Width="*"/>
+                    <DataGridTextColumn Header="Среда" Width="*"/>
+                    <DataGridTextColumn Header="Четверг" Width="*"/>
+                    <DataGridTextColumn Header="Пятница" Width="*"/>
+                </DataGrid.Columns>
+
+            </DataGrid>
+
+        </materialDesign:Card>
+
+    </Grid>
+</UserControl>
