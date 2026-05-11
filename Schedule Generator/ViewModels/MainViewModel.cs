@@ -10,6 +10,7 @@ namespace Schedule_Generator .ViewModels
         private object _currentView;
         private string _currentPageKey;
         private string _currentPageTitle;
+        private string _currentPageDescription;
 
         public object CurrentView
         {
@@ -24,7 +25,6 @@ namespace Schedule_Generator .ViewModels
             {
                 if ( SetProperty(ref _currentPageKey , value) )
                 {
-                    OnPropertyChanged(nameof(IsRoomsActive));
                     OnPropertyChanged(nameof(IsDashboardActive));
                     OnPropertyChanged(nameof(IsImportActive));
                     OnPropertyChanged(nameof(IsTeachersActive));
@@ -32,24 +32,31 @@ namespace Schedule_Generator .ViewModels
                     OnPropertyChanged(nameof(IsWorkloadActive));
                     OnPropertyChanged(nameof(IsPlannerActive));
                     OnPropertyChanged(nameof(IsGenerationActive));
+                    OnPropertyChanged(nameof(IsRoomsActive));
                 }
             }
         }
-        
+
         public string CurrentPageTitle
         {
             get => _currentPageTitle;
             set => SetProperty(ref _currentPageTitle , value);
         }
-      
+
+        public string CurrentPageDescription
+        {
+            get => _currentPageDescription;
+            set => SetProperty(ref _currentPageDescription , value);
+        }
+
         public bool IsDashboardActive => CurrentPageKey == "Dashboard";
         public bool IsImportActive => CurrentPageKey == "Import";
         public bool IsTeachersActive => CurrentPageKey == "Teachers";
-        public bool IsRoomsActive => CurrentPageKey == "Rooms";
         public bool IsGroupsActive => CurrentPageKey == "Groups";
         public bool IsWorkloadActive => CurrentPageKey == "Workload";
         public bool IsPlannerActive => CurrentPageKey == "Planner";
         public bool IsGenerationActive => CurrentPageKey == "Generation";
+        public bool IsRoomsActive => CurrentPageKey == "Rooms";
 
         public RelayCommand ShowDashboardCommand { get; }
         public RelayCommand ShowImportCommand { get; }
@@ -58,9 +65,8 @@ namespace Schedule_Generator .ViewModels
         public RelayCommand ShowWorkloadCommand { get; }
         public RelayCommand ShowPlannerCommand { get; }
         public RelayCommand ShowGenerationCommand { get; }
-        public RelayCommand LogoutCommand { get; }
         public RelayCommand ShowRoomsCommand { get; }
-
+        public RelayCommand LogoutCommand { get; }
 
         public MainViewModel ( )
         {
@@ -82,6 +88,7 @@ namespace Schedule_Generator .ViewModels
             CurrentView = new DashboardViewModel();
             CurrentPageKey = "Dashboard";
             CurrentPageTitle = "Главная";
+            CurrentPageDescription = "Рабочая область выбранного раздела";
         }
 
         private void OpenImport ( )
@@ -89,6 +96,7 @@ namespace Schedule_Generator .ViewModels
             CurrentView = new ImportViewModel();
             CurrentPageKey = "Import";
             CurrentPageTitle = "Импорт данных";
+            CurrentPageDescription = "Загрузка учебных планов, графиков учебного процесса и исходных данных";
         }
 
         private void OpenTeachers ( )
@@ -96,6 +104,7 @@ namespace Schedule_Generator .ViewModels
             CurrentView = new TeachersViewModel();
             CurrentPageKey = "Teachers";
             CurrentPageTitle = "Преподаватели";
+            CurrentPageDescription = "Справочник преподавателей";
         }
 
         private void OpenGroups ( )
@@ -103,6 +112,7 @@ namespace Schedule_Generator .ViewModels
             CurrentView = new GroupsViewModel();
             CurrentPageKey = "Groups";
             CurrentPageTitle = "Группы";
+            CurrentPageDescription = "Справочник учебных групп";
         }
 
         private void OpenWorkload ( )
@@ -110,6 +120,7 @@ namespace Schedule_Generator .ViewModels
             CurrentView = new WorkloadViewModel();
             CurrentPageKey = "Workload";
             CurrentPageTitle = "Нагрузка";
+            CurrentPageDescription = "Распределение учебной нагрузки по преподавателям, группам и кабинетам";
         }
 
         private void OpenPlanner ( )
@@ -117,19 +128,25 @@ namespace Schedule_Generator .ViewModels
             CurrentView = new PlannerViewModel();
             CurrentPageKey = "Planner";
             CurrentPageTitle = "Планировщик";
+            CurrentPageDescription = "Просмотр, корректировка и замены в расписании";
         }
+
+        private void OpenGeneration ( )
+        {
+            CurrentView = new ScheduleCourseGenerationViewModel();
+            CurrentPageKey = "Generation";
+            CurrentPageTitle = "Генерация расписания";
+            CurrentPageDescription = "Генерация основного расписания для нескольких групп, курса или выбранного периода";
+        }
+
         private void OpenRooms ( )
         {
             CurrentView = new RoomsViewModel();
             CurrentPageKey = "Rooms";
             CurrentPageTitle = "Кабинеты";
+            CurrentPageDescription = "Справочник аудиторий и кабинетов";
         }
-        private void OpenGeneration ( )
-        {
-            CurrentView = new ScheduleGenerationViewModel();
-            CurrentPageKey = "Generation";
-            CurrentPageTitle = "Генерация расписания";
-        }
+
         private void Logout ( )
         {
             LoginWindow loginWindow = new LoginWindow();

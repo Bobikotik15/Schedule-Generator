@@ -3,28 +3,331 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes">
 
-    <Grid>
+    <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="20"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-
-        <!-- Контент -->
         <materialDesign:Card Grid.Row="2" Padding="20">
-            <DataGrid ItemsSource="{Binding Workloads}"
-                      AutoGenerateColumns="False"
-                      IsReadOnly="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="15"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="12"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Преподаватель" Binding="{Binding Teacher}" Width="*"/>
-                    <DataGridTextColumn Header="Предмет" Binding="{Binding Subject}" Width="200"/>
-                    <DataGridTextColumn Header="Часы" Binding="{Binding Hours}" Width="120"/>
-                    <DataGridTextColumn Header="Остаток" Binding="{Binding Remaining}" Width="120"/>
-                </DataGrid.Columns>
+                <!-- Верхняя панель -->
+                <DockPanel Grid.Row="0" LastChildFill="True">
 
-            </DataGrid>
+                    <Button DockPanel.Dock="Right"
+                            Content="Удалить нагрузку семестра"
+                            Height="36"
+                            Width="220"
+                            Command="{Binding ClearSemesterAssignmentsCommand}"
+                            Style="{StaticResource MaterialDesignOutlinedButton}"
+                            Foreground="#C62828"
+                            BorderBrush="#C62828"
+                            Margin="20,0,0,0"/>
+
+                    <WrapPanel VerticalAlignment="Center">
+
+                        <TextBox Width="210"
+                                 Height="36"
+                                 Margin="0,0,10,0"
+                                 Text="{Binding GroupSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 materialDesign:HintAssist.Hint="Поиск группы"/>
+
+                        <ComboBox Width="140"
+                                  Height="36"
+                                  Margin="0,0,10,0"
+                                  ItemsSource="{Binding Courses}"
+                                  SelectedItem="{Binding SelectedCourse}"
+                                  materialDesign:HintAssist.Hint="Курс"/>
+
+                        <ComboBox Width="210"
+                                  Height="36"
+                                  Margin="0,0,10,0"
+                                  ItemsSource="{Binding GroupsView}"
+                                  SelectedItem="{Binding SelectedGroup, Mode=TwoWay}"
+                                  DisplayMemberPath="Name"
+                                  materialDesign:HintAssist.Hint="Группа"/>
+
+                        <ComboBox Width="100"
+                                  Height="36"
+                                  Margin="0,0,20,0"
+                                  ItemsSource="{Binding Semesters}"
+                                  SelectedItem="{Binding SelectedSemester, Mode=TwoWay}"
+                                  materialDesign:HintAssist.Hint="Семестр"/>
+
+                        <Button Content="Обновить"
+                                Width="115"
+                                Height="36"
+                                Margin="0,0,10,0"
+                                Command="{Binding RefreshCommand}"
+                                Style="{StaticResource MaterialDesignRaisedButton}">
+                            <Button.Background>
+                                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                    <GradientStop Color="#FF6A03ED"/>
+                                    <GradientStop Color="#FFA800DC" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Button.Background>
+                        </Button>
+
+                        <Button Content="Очистить поиск"
+                                Width="135"
+                                Height="36"
+                                Margin="0,0,10,0"
+                                Command="{Binding ClearGroupSearchCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"/>
+
+                    </WrapPanel>
+                </DockPanel>
+
+                <!-- Основная область -->
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Левая часть: предметы -->
+                    <materialDesign:Card Grid.Column="0" Padding="14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="10"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <DockPanel Grid.Row="0">
+                                <TextBlock Text="Предметы учебного плана"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"
+                                           VerticalAlignment="Center"/>
+
+                                <TextBox DockPanel.Dock="Right"
+                                         Width="240"
+                                         Height="34"
+                                         Text="{Binding SubjectSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         materialDesign:HintAssist.Hint="Поиск предмета"/>
+                            </DockPanel>
+
+                            <DataGrid Grid.Row="2"
+                                      ItemsSource="{Binding SubjectsView}"
+                                      SelectedItem="{Binding SelectedSubject, Mode=TwoWay}"
+                                      AutoGenerateColumns="False"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      IsReadOnly="True"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      RowHeight="40"
+                                      FontSize="13"
+                                      SelectionMode="Single"
+                                      SelectionUnit="FullRow"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto">
+
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Индекс"
+                                                        Binding="{Binding ItemIndex}"
+                                                        Width="80"/>
+
+                                    <DataGridTextColumn Header="Предмет"
+                                                        Binding="{Binding SubjectName}"
+                                                        Width="260"/>
+
+                                    <DataGridTextColumn Header="План"
+                                                        Binding="{Binding TeacherHours, StringFormat=N0}"
+                                                        Width="70"/>
+
+                                    <DataGridTextColumn Header="Назначено"
+                                                        Binding="{Binding AssignedHours, StringFormat=N0}"
+                                                        Width="90"/>
+
+                                    <DataGridTextColumn Header="Осталось"
+                                                        Binding="{Binding RemainingHours, StringFormat=N0}"
+                                                        Width="80"/>
+
+                                    <DataGridTextColumn Header="Статус"
+                                                        Binding="{Binding Status}"
+                                                        Width="110"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </materialDesign:Card>
+
+                    <!-- Правая часть: назначения -->
+                    <materialDesign:Card Grid.Column="2" Padding="14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="10"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="10"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0">
+                                <TextBlock Text="Назначения преподавателей"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"/>
+
+                                <TextBlock Text="{Binding SelectedSubject.SubjectName}"
+                                           FontSize="13"
+                                           Foreground="#666"
+                                           TextWrapping="Wrap"
+                                           Margin="0,4,0,0"/>
+                                <StackPanel Orientation="Horizontal"
+            Margin="0,4,0,0">
+
+                                    <TextBlock Text="План: "
+               FontSize="13"
+               Foreground="#666"/>
+
+                                    <TextBlock Text="{Binding SelectedSubject.TeacherHours}"
+               FontSize="13"
+               Foreground="#666"/>
+
+                                    <TextBlock Text=" | Назначено: "
+               FontSize="13"
+               Foreground="#666"/>
+
+                                    <TextBlock Text="{Binding CurrentAssignmentsHours}"
+               FontSize="13"
+               Foreground="#666"/>
+
+                                    <TextBlock Text=" | Осталось: "
+               FontSize="13"
+               Foreground="#666"/>
+
+                                    <TextBlock Text="{Binding CurrentRemainingHours}"
+               FontSize="13"
+               Foreground="#666"/>
+
+                                </StackPanel>
+                            </StackPanel>
+
+                            <WrapPanel Grid.Row="2">
+                                <Button Content="Добавить"
+                                        Width="110"
+                                        Height="34"
+                                        Margin="0,0,10,0"
+                                        Command="{Binding AddAssignmentCommand}"
+                                        Style="{StaticResource MaterialDesignOutlinedButton}"/>
+
+                                <Button Content="Сохранить"
+                                        Width="120"
+                                        Height="34"
+                                        Margin="0,0,10,0"
+                                        Command="{Binding SaveAssignmentsCommand}"
+                                        Style="{StaticResource MaterialDesignRaisedButton}">
+                                    <Button.Background>
+                                        <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                            <GradientStop Color="#FF6A03ED"/>
+                                            <GradientStop Color="#FFA800DC" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Button.Background>
+                                </Button>
+
+                                <Button Content="Удалить назначение"
+                                        Width="165"
+                                        Height="34"
+                                        Margin="0,0,10,0"
+                                        Command="{Binding DeleteAssignmentCommand}"
+                                        Style="{StaticResource MaterialDesignOutlinedButton}"/>
+
+                                <Button Content="Очистить преподавателя"
+                                        Width="216"
+                                        Height="34"
+                                        Command="{Binding ClearTeacherAssignmentsCommand}"
+                                        Style="{StaticResource MaterialDesignOutlinedButton}"/>
+                            </WrapPanel>
+
+                            <DataGrid Grid.Row="4"
+                                      ItemsSource="{Binding Assignments}"
+                                      SelectedItem="{Binding SelectedAssignment, Mode=TwoWay}"
+                                      AutoGenerateColumns="False"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      IsReadOnly="False"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      RowHeight="42"
+                                      FontSize="13"
+                                      SelectionMode="Single"
+                                      SelectionUnit="FullRow"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto">
+
+                                <DataGrid.Columns>
+
+                                    <DataGridTemplateColumn Header="Преподаватель"
+                        Width="290">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ComboBox ItemsSource="{Binding DataContext.Teachers, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                      SelectedValue="{Binding SelectedTeacherId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                      SelectedValuePath="Id"
+                      DisplayMemberPath="FullName"
+                      TextSearch.TextPath="FullName"
+                      IsEditable="True"
+                      IsTextSearchEnabled="True"
+                      StaysOpenOnEdit="True"
+                      Height="30"
+                      ToolTip="Начните вводить фамилию преподавателя. Enter — сохранить.">
+                                                    <ComboBox.InputBindings>
+                                                        <KeyBinding Key="Enter"
+                                Command="{Binding DataContext.SaveAssignmentsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                                    </ComboBox.InputBindings>
+                                                </ComboBox>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+
+                                    <DataGridTextColumn Header="Часы"
+                                                        Binding="{Binding Hours, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, StringFormat=N0}"
+                                                        Width="80"/>
+
+                                    <DataGridTemplateColumn Header="Кабинет" Width="150">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ComboBox ItemsSource="{Binding DataContext.Rooms, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                          SelectedValue="{Binding SelectedRoomId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          SelectedValuePath="Id"
+                                                          DisplayMemberPath="Number"
+                                                          Height="30"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+
+                                    <DataGridTextColumn Header="Комментарий"
+                                                        Binding="{Binding Comment, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                        Width="220"/>
+
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </materialDesign:Card>
+                </Grid>
+
+                <!-- Подсказка -->
+                <Border Grid.Row="4"
+                        Padding="12"
+                        Background="#FFF8F1FF"
+                        CornerRadius="6">
+
+                    <TextBlock FontSize="13"
+                               Foreground="#5B5266"
+                               TextWrapping="Wrap"
+                               Text="Слева выберите предмет учебного плана. Справа добавьте одного или нескольких преподавателей, укажите часы и кабинет. При добавлении новой строки часы рассчитываются от текущего остатка. Кнопка «Удалить нагрузку семестра» удаляет все назначения только по выбранной группе и выбранному семестру."/>
+                </Border>
+            </Grid>
         </materialDesign:Card>
     </Grid>
 </UserControl>

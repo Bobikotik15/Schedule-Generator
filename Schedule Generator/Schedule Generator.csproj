@@ -171,22 +171,43 @@
       <SubType>Designer</SubType>
     </ApplicationDefinition>
     <Compile Include="Core\AppEvents.cs" />
+    <Compile Include="Models\AcademicCalendarDisplayItem.cs" />
+    <Compile Include="Models\AcademicCalendarPeriodDisplayItem.cs" />
+    <Compile Include="Models\CourseScheduleDisplayModels.cs" />
     <Compile Include="Models\CurriculumPlanInfo.cs" />
+    <Compile Include="Models\GeneratedScheduleEntryDisplayItem.cs" />
+    <Compile Include="Models\GenerationGroupOption.cs" />
+    <Compile Include="Models\GenerationPeriodOption.cs" />
+    <Compile Include="Models\GenerationPreviewEntry.cs" />
+    <Compile Include="Models\GenerationReadinessItem.cs" />
+    <Compile Include="Models\GenerationResult.cs" />
+    <Compile Include="Models\ScheduleGenerationMode.cs" />
+    <Compile Include="Models\ScheduleLessonRequest.cs" />
+    <Compile Include="Models\SelectableGenerationGroup.cs" />
+    <Compile Include="Models\TeacherSubjectAssignment.cs" />
     <Compile Include="Models\TeacherWorkloadInfo.cs" />
+    <Compile Include="Models\TeacherWorkloadSummary.cs" />
+    <Compile Include="Models\WorkloadAssignmentRow.cs" />
+    <Compile Include="Models\WorkloadDistributionItem.cs" />
+    <Compile Include="Models\WorkloadSubjectItem.cs" />
+    <Compile Include="Services\AcademicCalendarImportService.cs" />
     <Compile Include="Services\CurriculumPlanService.cs" />
     <Compile Include="Services\GroupService.cs" />
     <Compile Include="Services\RoomService.cs" />
+    <Compile Include="Services\ScheduleGenerationService.cs" />
     <Compile Include="Services\TeacherService.cs" />
+    <Compile Include="Services\TeacherSubjectAssignmentService.cs" />
     <Compile Include="Services\TeacherWorkloadService.cs" />
     <Compile Include="ViewModels\GroupEditViewModel.cs" />
     <Compile Include="ViewModels\RoomEditViewModel.cs" />
     <Compile Include="ViewModels\RoomsViewModel.cs" />
+    <Compile Include="ViewModels\ScheduleCourseGenerationViewModel.cs" />
     <Compile Include="ViewModels\ScheduleGenerationViewModel.cs" />
     <Compile Include="Views\Pages\RoomsView.xaml.cs">
       <DependentUpon>RoomsView.xaml</DependentUpon>
     </Compile>
-    <Compile Include="Views\Pages\ScheduleGenerationView.xaml.cs">
-      <DependentUpon>ScheduleGenerationView.xaml</DependentUpon>
+    <Compile Include="Views\Pages\ScheduleCourseGenerationView.xaml.cs">
+      <DependentUpon>ScheduleCourseGenerationView.xaml</DependentUpon>
     </Compile>
     <Compile Include="Views\Windows\GroupEditWindow.xaml.cs">
       <DependentUpon>GroupEditWindow.xaml</DependentUpon>
@@ -220,7 +241,7 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
-    <Page Include="Views\Pages\ScheduleGenerationView.xaml">
+    <Page Include="Views\Pages\ScheduleCourseGenerationView.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -276,8 +297,6 @@
     <Compile Include="Models\Workload.cs" />
     <Compile Include="Services\AuthService.cs" />
     <Compile Include="Services\DialogService.cs" />
-    <Compile Include="Services\NavigationService.cs" />
-    <Compile Include="Services\ScheduleGenerationService.cs" />
     <Compile Include="Services\WorkloadCalculationService.cs" />
     <Compile Include="ViewModels\DashboardViewModel.cs" />
     <Compile Include="ViewModels\GroupsViewModel.cs" />

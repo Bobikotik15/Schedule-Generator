@@ -48,11 +48,11 @@
             <views:RoomsView/>
         </DataTemplate>
 
-        <DataTemplate DataType="{x:Type vm:ScheduleGenerationViewModel}">
-            <views:ScheduleGenerationView/>
+        <!-- Новый общий модуль генерации: несколько групп / курс / все группы -->
+        <DataTemplate DataType="{x:Type vm:ScheduleCourseGenerationViewModel}">
+            <views:ScheduleCourseGenerationView/>
         </DataTemplate>
 
-        <!-- Стиль для верхних кнопок -->
         <Style x:Key="TopNavButtonStyle"
                TargetType="Button"
                BasedOn="{StaticResource MaterialDesignFlatButton}">
@@ -63,11 +63,15 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
             <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Style.Triggers>
                 <Trigger Property="Tag" Value="True">
                     <Setter Property="Background" Value="#26FFFFFF"/>
                     <Setter Property="BorderBrush" Value="#40FFFFFF"/>
                     <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#1FFFFFFF"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -99,7 +103,6 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Название -->
                 <StackPanel Orientation="Horizontal"
                             VerticalAlignment="Center">
                     <materialDesign:PackIcon Kind="CalendarClock"
@@ -114,7 +117,6 @@
                                VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <!-- Меню -->
                 <StackPanel Grid.Column="2"
                             Orientation="Horizontal"
                             HorizontalAlignment="Center"
@@ -123,43 +125,45 @@
                     <Button Content="Главная"
                             Command="{Binding ShowDashboardCommand}"
                             Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsDashboardActive}" />
+                            Tag="{Binding IsDashboardActive}"/>
 
                     <Button Content="Импорт данных"
                             Command="{Binding ShowImportCommand}"
                             Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsImportActive}" />
+                            Tag="{Binding IsImportActive}"/>
 
                     <Button Content="Преподаватели"
                             Command="{Binding ShowTeachersCommand}"
                             Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsTeachersActive}" />
+                            Tag="{Binding IsTeachersActive}"/>
 
                     <Button Content="Группы"
                             Command="{Binding ShowGroupsCommand}"
                             Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsGroupsActive}" />
+                            Tag="{Binding IsGroupsActive}"/>
 
                     <Button Content="Нагрузка"
                             Command="{Binding ShowWorkloadCommand}"
                             Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsWorkloadActive}" />
+                            Tag="{Binding IsWorkloadActive}"/>
+
+                    <!-- Оставляем только общий модуль генерации -->
+                    <Button Content="Генерация"
+                           Command="{Binding ShowGenerationCommand}"
+                            Style="{StaticResource TopNavButtonStyle}"
+                            Tag="{Binding IsGenerationActive}"/>
 
                     <Button Content="Планировщик"
                             Command="{Binding ShowPlannerCommand}"
                             Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsPlannerActive}" />
-                    <Button Content="Генерация"
-                            Command="{Binding ShowGenerationCommand}"
-                            Style="{StaticResource TopNavButtonStyle}"
-                            Tag="{Binding IsGenerationActive}" />
+                            Tag="{Binding IsPlannerActive}"/>
+
                     <Button Content="Кабинеты"
-                             Command="{Binding ShowRoomsCommand}"
-                              Style="{StaticResource TopNavButtonStyle}"
-                             Tag="{Binding IsRoomsActive}" />
+                            Command="{Binding ShowRoomsCommand}"
+                            Style="{StaticResource TopNavButtonStyle}"
+                            Tag="{Binding IsRoomsActive}"/>
                 </StackPanel>
 
-                <!-- Пользователь -->
                 <StackPanel Grid.Column="3"
                             Orientation="Horizontal"
                             VerticalAlignment="Center">

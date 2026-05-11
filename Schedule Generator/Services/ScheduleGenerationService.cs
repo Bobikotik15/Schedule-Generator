@@ -1,12 +1,1961 @@
-﻿using System;
+﻿using Schedule_Generator .Data .Db;
+using Schedule_Generator .Models;
+using System;
 using System .Collections .Generic;
+using System .Data;
+using System .Data .SqlClient;
 using System .Linq;
-using System .Text;
-using System .Threading .Tasks;
 
 namespace Schedule_Generator .Services
 {
-    internal class ScheduleGenerationService
+    public class ScheduleGenerationService
     {
+        private const int MaxLessonsPerDay = 4;
+        private const int ClassHourLessonNumber = 5;
+        private const int MaxLessonsPerWeek = 18;
+        private const int HoursPerLesson = 2;
+
+        /*
+         * Основная идея генерации:
+         * 1) Берём только теоретические учебные дни из графика учебного процесса.
+         * 2) Каникулы, практики, сессии и праздники не попадают в доступные слоты.
+         * 3) Для периода 2 месяца рассчитываем только долю часов семестра.
+         * 4) В неделю у группы не больше 18 пар, в день не больше 4 пар.
+         */
+
+        public List<GenerationGroupOption> GetGroups ( )
+        {
+            var result = new List<GenerationGroupOption>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT 
+    Id,
+    Name,
+    CASE
+        WHEN TRY_CONVERT(INT, Course) IS NOT NULL THEN TRY_CONVERT(INT, Course)
+        WHEN Course LIKE N'%1%' THEN 1
+        WHEN Course LIKE N'%2%' THEN 2
+        WHEN Course LIKE N'%3%' THEN 3
+        WHEN Course LIKE N'%4%' THEN 4
+        WHEN Name LIKE N'%25%' THEN 1
+        WHEN Name LIKE N'%24%' THEN 2
+        WHEN Name LIKE N'%23%' THEN 3
+        WHEN Name LIKE N'%22%' THEN 4
+        ELSE NULL
+    END AS CourseNumber
+FROM Groups
+ORDER BY Name";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                using ( SqlDataReader reader = command .ExecuteReader() )
+                {
+                    while ( reader .Read() )
+                    {
+                        result .Add(new GenerationGroupOption
+                        {
+                            Id = Convert .ToInt32(reader["Id"]) ,
+                            Name = reader["Name"] .ToString() ,
+                            Course = reader["CourseNumber"] == DBNull .Value ? (int?)null : Convert .ToInt32(reader["CourseNumber"])
+                        });
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        public List<int> GetCourses ( )
+        {
+            var result = new List<int>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT DISTINCT
+    CASE
+        WHEN TRY_CONVERT(INT, Course) IS NOT NULL THEN TRY_CONVERT(INT, Course)
+        WHEN Course LIKE N'%1%' THEN 1
+        WHEN Course LIKE N'%2%' THEN 2
+        WHEN Course LIKE N'%3%' THEN 3
+        WHEN Course LIKE N'%4%' THEN 4
+        WHEN Name LIKE N'%25%' THEN 1
+        WHEN Name LIKE N'%24%' THEN 2
+        WHEN Name LIKE N'%23%' THEN 3
+        WHEN Name LIKE N'%22%' THEN 4
+        ELSE NULL
+    END AS CourseNumber
+FROM Groups
+ORDER BY CourseNumber";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                using ( SqlDataReader reader = command .ExecuteReader() )
+                {
+                    while ( reader .Read() )
+                    {
+                        if ( reader["CourseNumber"] == DBNull .Value )
+                            continue;
+
+                        int course = Convert .ToInt32(reader["CourseNumber"]);
+                        if ( course > 0 && !result .Contains(course) )
+                            result .Add(course);
+                    }
+                }
+            }
+
+            if ( result .Count == 0 )
+                result .AddRange(new[] { 1 , 2 , 3 , 4 });
+
+            return result .OrderBy(x => x) .ToList();
+        }
+
+        public List<GenerationPeriodOption> GetPeriodOptions (string academicYear , int semester)
+        {
+            var result = new List<GenerationPeriodOption>();
+
+            int startYear = GetAcademicYearStart(academicYear);
+            if ( startYear <= 0 )
+                startYear = DateTime .Today .Month >= 8 ? DateTime .Today .Year : DateTime .Today .Year - 1;
+
+            if ( semester % 2 == 1 )
+            {
+                result .Add(new GenerationPeriodOption
+                {
+                    DisplayName = "1 период: сентябрь–октябрь" ,
+                    StartDate = new DateTime(startYear , 9 , 1) ,
+                    EndDate = new DateTime(startYear , 10 , 31) ,
+                    IsWholeSemester = false
+                });
+
+                result .Add(new GenerationPeriodOption
+                {
+                    DisplayName = "2 период: ноябрь–декабрь" ,
+                    StartDate = new DateTime(startYear , 11 , 1) ,
+                    EndDate = new DateTime(startYear , 12 , 31) ,
+                    IsWholeSemester = false
+                });
+
+                result .Add(new GenerationPeriodOption
+                {
+                    DisplayName = "Весь 1 семестр" ,
+                    StartDate = new DateTime(startYear , 9 , 1) ,
+                    EndDate = new DateTime(startYear , 12 , 31) ,
+                    IsWholeSemester = true
+                });
+            }
+            else
+            {
+                result .Add(new GenerationPeriodOption
+                {
+                    DisplayName = "3 период: январь–февраль" ,
+                    StartDate = new DateTime(startYear + 1 , 1 , 1) ,
+                    EndDate = new DateTime(startYear + 1 , 2 , DateTime .DaysInMonth(startYear + 1 , 2)) ,
+                    IsWholeSemester = false
+                });
+
+                result .Add(new GenerationPeriodOption
+                {
+                    DisplayName = "4 период: март–май" ,
+                    StartDate = new DateTime(startYear + 1 , 3 , 1) ,
+                    EndDate = new DateTime(startYear + 1 , 5 , 31) ,
+                    IsWholeSemester = false
+                });
+
+                result .Add(new GenerationPeriodOption
+                {
+                    DisplayName = "Весь 2 семестр" ,
+                    StartDate = new DateTime(startYear + 1 , 1 , 1) ,
+                    EndDate = new DateTime(startYear + 1 , 5 , 31) ,
+                    IsWholeSemester = true
+                });
+            }
+
+            return result;
+        }
+
+        private int GetAcademicYearStart (string academicYear)
+        {
+            if ( string .IsNullOrWhiteSpace(academicYear) )
+                return 0;
+
+            string[] parts = academicYear .Split('-' , '–' , '—');
+            int year;
+            if ( parts .Length > 0 && int .TryParse(parts[0] .Trim() , out year) )
+                return year;
+
+            return 0;
+        }
+
+        public List<string> GetAcademicYears ( )
+        {
+            var result = new List<string>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT DISTINCT AcademicYear
+FROM AcademicCalendars
+WHERE AcademicYear IS NOT NULL AND LTRIM(RTRIM(AcademicYear)) <> ''
+
+UNION
+
+SELECT DISTINCT AcademicYear
+FROM CurriculumPlans
+WHERE AcademicYear IS NOT NULL AND LTRIM(RTRIM(AcademicYear)) <> ''
+
+ORDER BY AcademicYear DESC";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                using ( SqlDataReader reader = command .ExecuteReader() )
+                {
+                    while ( reader .Read() )
+                        result .Add(reader["AcademicYear"] .ToString());
+                }
+            }
+
+            return result;
+        }
+
+        public List<int> GetSemestersByGroup (int groupId)
+        {
+            var result = new List<int>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT DISTINCT cis.Semester
+FROM CurriculumItemSemesters cis
+INNER JOIN CurriculumItems ci ON ci.Id = cis.CurriculumItemId
+INNER JOIN CurriculumPlans cp ON cp.Id = ci.CurriculumPlanId
+WHERE cp.GroupId = @GroupId
+ORDER BY cis.Semester";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+
+                    using ( SqlDataReader reader = command .ExecuteReader() )
+                    {
+                        while ( reader .Read() )
+                            result .Add(Convert .ToInt32(reader["Semester"]));
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        public List<GenerationReadinessItem> CheckReadiness (
+            int groupId ,
+            int semester ,
+            string academicYear)
+        {
+            var result = new List<GenerationReadinessItem>();
+
+            bool hasCurriculumPlan = HasCurriculumPlan(groupId);
+            bool hasSemesterSubjects = HasSemesterSubjects(groupId , semester);
+            bool hasCalendar = HasCalendar(groupId , academicYear);
+            bool hasTheoreticalPeriods = HasTheoreticalPeriods(groupId , academicYear , semester);
+            bool hasAssignments = HasAssignments(groupId , semester);
+            bool hasTeachers = AllAssignmentsHaveTeachers(groupId , semester);
+            bool hasRooms = AllAssignmentsHaveRooms(groupId , semester);
+
+            decimal planHours = GetPlanHours(groupId , semester);
+            decimal assignedHours = GetAssignedHours(groupId , semester);
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "Учебный план" ,
+                Description = hasCurriculumPlan
+                    ? "Для выбранной группы найден учебный план."
+                    : "Для выбранной группы не найден учебный план." ,
+                IsSuccess = hasCurriculumPlan
+            });
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "Предметы семестра" ,
+                Description = hasSemesterSubjects
+                    ? "В учебном плане найдены предметы для выбранного семестра."
+                    : "В учебном плане нет предметов для выбранного семестра." ,
+                IsSuccess = hasSemesterSubjects
+            });
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "График учебного процесса" ,
+                Description = hasCalendar
+                    ? "Для группы найден график учебного процесса на выбранный учебный год."
+                    : "Для группы не найден график учебного процесса." ,
+                IsSuccess = hasCalendar
+            });
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "Теоретическое обучение" ,
+                Description = hasTheoreticalPeriods
+                    ? "Найдены периоды теоретического обучения для выбранного семестра."
+                    : "Не найдены периоды теоретического обучения для выбранного семестра." ,
+                IsSuccess = hasTheoreticalPeriods
+            });
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "Назначенная нагрузка" ,
+                Description = hasAssignments
+                    ? "Для группы и семестра найдены назначения преподавателей."
+                    : "Для группы и семестра нет назначенной нагрузки." ,
+                IsSuccess = hasAssignments
+            });
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "Преподаватели" ,
+                Description = hasTeachers
+                    ? "У всех назначений указан преподаватель."
+                    : "Есть назначения без преподавателя." ,
+                IsSuccess = hasTeachers
+            });
+
+            result .Add(new GenerationReadinessItem
+            {
+                CheckName = "Кабинеты" ,
+                Description = hasRooms
+                    ? "У всех назначений указан кабинет."
+                    : "Есть назначения без кабинета. Это не блокирует генерацию." ,
+                IsSuccess = hasRooms ,
+                IsWarning = !hasRooms
+            });
+
+            if ( planHours > 0 )
+            {
+                bool hoursOk = assignedHours > 0 && assignedHours <= planHours;
+
+                result .Add(new GenerationReadinessItem
+                {
+                    CheckName = "Проверка часов" ,
+                    Description =
+                        "План по семестру: " + planHours .ToString("0.##") +
+                        " ч. | Назначено: " + assignedHours .ToString("0.##") + " ч." ,
+                    IsSuccess = hoursOk ,
+                    IsWarning = assignedHours > planHours
+                });
+            }
+
+            return result;
+        }
+
+        public List<GenerationPreviewEntry> BuildPreview (
+            int groupId ,
+            int semester ,
+            string academicYear)
+        {
+            var result = new List<GenerationPreviewEntry>();
+
+            string periodInfo = GetTheoreticalPeriodInfo(groupId , academicYear , semester);
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT
+    tsa.Id AS AssignmentId,
+    g.Name AS GroupName,
+    tsa.Semester,
+    ci.ItemIndex,
+    ci.Name AS SubjectName,
+    t.FullName AS TeacherName,
+    r.Number AS RoomNumber,
+    tsa.Hours
+FROM TeacherSubjectAssignments tsa
+INNER JOIN Groups g ON g.Id = tsa.GroupId
+INNER JOIN CurriculumItems ci ON ci.Id = tsa.CurriculumItemId
+LEFT JOIN Teachers t ON t.Id = tsa.TeacherId
+LEFT JOIN Rooms r ON r.Id = tsa.RoomId
+WHERE tsa.GroupId = @GroupId
+  AND tsa.Semester = @Semester
+ORDER BY ci.ItemIndex, ci.Name, t.FullName";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+                    command .Parameters .AddWithValue("@Semester" , semester);
+
+                    using ( SqlDataReader reader = command .ExecuteReader() )
+                    {
+                        while ( reader .Read() )
+                        {
+                            decimal hours = reader["Hours"] == DBNull .Value
+                                ? 0
+                                : Convert .ToDecimal(reader["Hours"]);
+
+                            int lessonsCount = ConvertHoursToLessons(hours);
+
+                            result .Add(new GenerationPreviewEntry
+                            {
+                                AssignmentId = Convert .ToInt32(reader["AssignmentId"]) ,
+                                GroupName = reader["GroupName"] .ToString() ,
+                                Semester = Convert .ToInt32(reader["Semester"]) ,
+                                SubjectIndex = reader["ItemIndex"] == DBNull .Value ? "" : reader["ItemIndex"] .ToString() ,
+                                SubjectName = reader["SubjectName"] .ToString() ,
+                                TeacherName = reader["TeacherName"] == DBNull .Value ? "Не назначен" : reader["TeacherName"] .ToString() ,
+                                RoomNumber = reader["RoomNumber"] == DBNull .Value ? "Не указан" : reader["RoomNumber"] .ToString() ,
+                                Hours = hours ,
+                                LessonsCount = lessonsCount ,
+                                PeriodInfo = periodInfo
+                            });
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        public GenerationResult GenerateSchedule (
+            int groupId ,
+            int semester ,
+            string academicYear ,
+            bool considerTeacherConflicts ,
+            bool considerRoomConflicts ,
+            bool considerGroupConflicts ,
+            bool considerWeeklyLoad ,
+            bool considerCalendar)
+        {
+            DateTime? startDate;
+            DateTime? endDate;
+            GetSemesterGenerationBounds(groupId , academicYear , semester , out startDate , out endDate);
+
+            return GenerateSchedule(
+                groupId ,
+                semester ,
+                academicYear ,
+                startDate ,
+                endDate ,
+                considerTeacherConflicts ,
+                considerRoomConflicts ,
+                considerGroupConflicts ,
+                considerWeeklyLoad ,
+                considerCalendar);
+        }
+
+        public GenerationResult GenerateSchedule (
+            int groupId ,
+            int semester ,
+            string academicYear ,
+            DateTime? startDate ,
+            DateTime? endDate ,
+            bool considerTeacherConflicts ,
+            bool considerRoomConflicts ,
+            bool considerGroupConflicts ,
+            bool considerWeeklyLoad ,
+            bool considerCalendar)
+        {
+            var result = new GenerationResult();
+
+            var tasks = BuildLessonTasks(groupId , semester , academicYear , startDate , endDate);
+
+            if ( tasks .Count == 0 )
+                throw new Exception("Нет занятий для распределения. Проверьте назначенную нагрузку.");
+
+            var slots = BuildAvailableSlots(groupId , academicYear , semester , startDate , endDate);
+
+            if ( slots .Count == 0 )
+                throw new Exception("Не найдены доступные учебные дни для генерации.");
+
+            ClearGeneratedSchedule(groupId , semester , academicYear , startDate , endDate);
+
+            var placedEntries = new List<PlacedEntry>();
+            var notPlacedTasks = new List<LessonTask>();
+
+            foreach ( var task in tasks )
+            {
+                TimeSlot slot = FindBestSlot(
+                    task ,
+                    slots ,
+                    placedEntries ,
+                    academicYear ,
+                    semester ,
+                    considerTeacherConflicts ,
+                    considerRoomConflicts ,
+                    considerGroupConflicts ,
+                    considerWeeklyLoad);
+
+                if ( slot == null )
+                {
+                    notPlacedTasks .Add(task);
+                    continue;
+                }
+
+                int entryId = SaveScheduleEntry(task , slot , academicYear , semester);
+
+                placedEntries .Add(new PlacedEntry
+                {
+                    Id = entryId ,
+                    GroupId = groupId ,
+                    TeacherId = task .TeacherId ,
+                    RoomId = task .RoomId ,
+                    SubjectId = task .SubjectId ,
+                    CurriculumItemId = task .CurriculumItemId ,
+                    AssignmentId = task .AssignmentId ,
+                    ScheduleDate = slot .Date ,
+                    WeekNumber = slot .WeekNumber ,
+                    LessonNumber = slot .LessonNumber ,
+                    IsClassHour = task .IsClassHour
+                });
+            }
+
+            int savedCount = Count(@"
+SELECT COUNT(*)
+FROM ScheduleEntries
+WHERE GroupId = @GroupId
+  AND Semester = @Semester
+  AND AcademicYear = @AcademicYear
+  AND IsGenerated = 1
+  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester) ,
+                new SqlParameter("@AcademicYear" , academicYear) ,
+                new SqlParameter("@StartDate" , (object)startDate ?? DBNull .Value) ,
+                new SqlParameter("@EndDate" , (object)endDate ?? DBNull .Value));
+
+            result .TotalTasks = tasks .Count;
+            result .PlacedTasks = savedCount;
+            result .NotPlacedTasks = tasks .Count - savedCount;
+
+            if ( result .NotPlacedTasks > 0 )
+            {
+                result .Message =
+                    "Расписание сформировано частично. Не удалось разместить занятий: " +
+                    result .NotPlacedTasks + ". Возможно, не хватает учебных слотов или слишком строгие ограничения.";
+            }
+            else
+            {
+                result .Message = "Расписание успешно сгенерировано.";
+            }
+
+            return result;
+        }
+
+        public void ClearGeneratedSchedule (int groupId , int semester , string academicYear)
+        {
+            ClearGeneratedSchedule(groupId , semester , academicYear , null , null);
+        }
+
+        public void ClearGeneratedSchedule (int groupId , int semester , string academicYear , DateTime? startDate , DateTime? endDate)
+        {
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+DELETE FROM ScheduleEntries
+WHERE GroupId = @GroupId
+  AND Semester = @Semester
+  AND AcademicYear = @AcademicYear
+  AND IsGenerated = 1
+  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+                    command .Parameters .AddWithValue("@Semester" , semester);
+                    command .Parameters .AddWithValue("@AcademicYear" , academicYear);
+                    command .Parameters .AddWithValue("@StartDate" , (object)startDate ?? DBNull .Value);
+                    command .Parameters .AddWithValue("@EndDate" , (object)endDate ?? DBNull .Value);
+                    command .ExecuteNonQuery();
+                }
+            }
+        }
+
+        public List<GeneratedScheduleEntryDisplayItem> GetGeneratedSchedule (
+            int groupId ,
+            int semester ,
+            string academicYear)
+        {
+            var result = new List<GeneratedScheduleEntryDisplayItem>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT
+    se.Id,
+    se.ScheduleDate,
+    se.DayOfWeek,
+    se.LessonNumber,
+    se.WeekType,
+    g.Name AS GroupName,
+    ci.ItemIndex,
+    ci.Name AS SubjectName,
+    t.FullName AS TeacherName,
+    r.Number AS RoomNumber,
+    se.EntryType,
+    se.Notes
+FROM ScheduleEntries se
+INNER JOIN Groups g ON g.Id = se.GroupId
+INNER JOIN CurriculumItems ci ON ci.Id = se.CurriculumItemId
+INNER JOIN Teachers t ON t.Id = se.TeacherId
+LEFT JOIN Rooms r ON r.Id = se.RoomId
+WHERE se.GroupId = @GroupId
+  AND se.Semester = @Semester
+  AND se.AcademicYear = @AcademicYear
+  AND se.IsGenerated = 1
+ORDER BY se.ScheduleDate, se.LessonNumber";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+                    command .Parameters .AddWithValue("@Semester" , semester);
+                    command .Parameters .AddWithValue("@AcademicYear" , academicYear);
+
+                    using ( SqlDataReader reader = command .ExecuteReader() )
+                    {
+                        while ( reader .Read() )
+                        {
+                            result .Add(new GeneratedScheduleEntryDisplayItem
+                            {
+                                Id = Convert .ToInt32(reader["Id"]) ,
+                                ScheduleDate = Convert .ToDateTime(reader["ScheduleDate"]) ,
+                                DayOfWeek = Convert .ToInt32(reader["DayOfWeek"]) ,
+                                LessonNumber = Convert .ToInt32(reader["LessonNumber"]) ,
+                                WeekType = reader["WeekType"] == DBNull .Value ? "" : reader["WeekType"] .ToString() ,
+                                GroupName = reader["GroupName"] .ToString() ,
+                                SubjectIndex = reader["ItemIndex"] == DBNull .Value ? "" : reader["ItemIndex"] .ToString() ,
+                                SubjectName = reader["SubjectName"] .ToString() ,
+                                TeacherName = reader["TeacherName"] .ToString() ,
+                                RoomNumber = reader["RoomNumber"] == DBNull .Value ? "" : reader["RoomNumber"] .ToString() ,
+                                EntryType = reader["EntryType"] .ToString() ,
+                                Notes = reader["Notes"] == DBNull .Value ? "" : reader["Notes"] .ToString()
+                            });
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private List<LessonTask> BuildLessonTasks (int groupId , int semester , string academicYear , DateTime? startDate , DateTime? endDate)
+        {
+            var assignments = new List<LessonAssignmentInfo>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT
+    tsa.Id AS AssignmentId,
+    tsa.GroupId,
+    tsa.TeacherId,
+    tsa.SubjectId,
+    tsa.RoomId,
+    tsa.CurriculumItemId,
+    tsa.Hours,
+    ci.ItemIndex,
+    ci.Name AS SubjectName
+FROM TeacherSubjectAssignments tsa
+INNER JOIN CurriculumItems ci ON ci.Id = tsa.CurriculumItemId
+WHERE tsa.GroupId = @GroupId
+  AND tsa.Semester = @Semester
+  AND tsa.TeacherId IS NOT NULL
+ORDER BY ci.ItemIndex, ci.Name";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+                    command .Parameters .AddWithValue("@Semester" , semester);
+
+                    using ( SqlDataReader reader = command .ExecuteReader() )
+                    {
+                        while ( reader .Read() )
+                        {
+                            decimal hours = reader["Hours"] == DBNull .Value
+                                ? 0
+                                : Convert .ToDecimal(reader["Hours"]);
+
+                            int lessonsCount = ConvertHoursToLessons(hours);
+
+                            if ( lessonsCount <= 0 )
+                                continue;
+
+                            assignments .Add(new LessonAssignmentInfo
+                            {
+                                AssignmentId = Convert .ToInt32(reader["AssignmentId"]) ,
+                                GroupId = Convert .ToInt32(reader["GroupId"]) ,
+                                TeacherId = Convert .ToInt32(reader["TeacherId"]) ,
+                                SubjectId = reader["SubjectId"] == DBNull .Value
+                                    ? (int?)null
+                                    : Convert .ToInt32(reader["SubjectId"]) ,
+                                RoomId = reader["RoomId"] == DBNull .Value
+                                    ? (int?)null
+                                    : Convert .ToInt32(reader["RoomId"]) ,
+                                CurriculumItemId = Convert .ToInt32(reader["CurriculumItemId"]) ,
+                                Hours = hours ,
+                                LessonsCount = lessonsCount ,
+                                SubjectIndex = reader["ItemIndex"] == DBNull .Value ? "" : reader["ItemIndex"] .ToString() ,
+                                SubjectName = reader["SubjectName"] .ToString()
+                            });
+                        }
+                    }
+                }
+            }
+
+            int semesterWeeks = CountStudyWeeks(groupId , academicYear , semester , null , null);
+            int periodWeeks = CountStudyWeeks(groupId , academicYear , semester , startDate , endDate);
+
+            if ( semesterWeeks <= 0 )
+                semesterWeeks = periodWeeks;
+
+            if ( periodWeeks <= 0 )
+                periodWeeks = semesterWeeks;
+
+            foreach ( var assignment in assignments )
+            {
+                decimal plannedPeriodHours = assignment .Hours;
+
+                if ( semesterWeeks > 0 && periodWeeks > 0 && periodWeeks < semesterWeeks )
+                {
+                    plannedPeriodHours = assignment .Hours * periodWeeks / semesterWeeks;
+                }
+
+                int alreadyScheduledLessons = CountAlreadyScheduledLessons(
+                    assignment .AssignmentId ,
+                    assignment .GroupId ,
+                    semester ,
+                    academicYear ,
+                    startDate ,
+                    endDate);
+
+                int periodLessons = ConvertHoursToLessons(plannedPeriodHours);
+                assignment .LessonsCount = Math .Max(0 , periodLessons - alreadyScheduledLessons);
+            }
+
+            assignments = assignments .Where(x => x .LessonsCount > 0) .ToList();
+
+            /*
+             * Формируем задачи "по кругам", а не одним большим блоком.
+             * Так большой предмет не занимает весь сентябрь подряд.
+             */
+            var tasks = new List<LessonTask>();
+
+            int maxLessons = assignments .Count == 0 ? 0 : assignments .Max(x => x .LessonsCount);
+            int taskOrder = 1;
+
+            for ( int round = 0 ; round < maxLessons ; round++ )
+            {
+                foreach ( var assignment in assignments .OrderByDescending(x => x .LessonsCount) )
+                {
+                    if ( round >= assignment .LessonsCount )
+                        continue;
+
+                    tasks .Add(new LessonTask
+                    {
+                        Order = taskOrder ,
+                        AssignmentId = assignment .AssignmentId ,
+                        GroupId = assignment .GroupId ,
+                        TeacherId = assignment .TeacherId ,
+                        SubjectId = assignment .SubjectId ,
+                        RoomId = assignment .RoomId ,
+                        CurriculumItemId = assignment .CurriculumItemId ,
+                        SubjectIndex = assignment .SubjectIndex ,
+                        SubjectName = assignment .SubjectName ,
+                        IsClassHour = IsClassHourSubject(assignment .SubjectName)
+                    });
+
+                    taskOrder++;
+                }
+            }
+
+            return tasks;
+        }
+
+        private List<TimeSlot> BuildAvailableSlots (int groupId , string academicYear , int semester)
+        {
+            return BuildAvailableSlots(groupId , academicYear , semester , null , null);
+        }
+
+        private List<TimeSlot> BuildAvailableSlots (int groupId , string academicYear , int semester , DateTime? startDate , DateTime? endDate)
+        {
+            var slots = new List<TimeSlot>();
+            var periods = GetTheoreticalPeriods(groupId , academicYear , semester);
+
+            foreach ( var period in periods )
+            {
+                DateTime rangeStart = startDate .HasValue && startDate .Value > period .StartDate ? startDate .Value .Date : period .StartDate .Date;
+                DateTime rangeEnd = endDate .HasValue && endDate .Value < period .EndDate ? endDate .Value .Date : period .EndDate .Date;
+
+                if ( rangeStart > rangeEnd )
+                    continue;
+
+                DateTime date = rangeStart;
+
+                while ( date <= rangeEnd )
+                {
+                    if ( IsAllowedStudyDay(date) )
+                    {
+                        int weekNumber = period .StartWeek + ((date .Date - period .StartDate .Date) .Days / 7);
+
+                        for ( int lessonNumber = 1 ; lessonNumber <= ClassHourLessonNumber ; lessonNumber++ )
+                        {
+                            slots .Add(new TimeSlot
+                            {
+                                Date = date .Date ,
+                                DayOfWeek = ConvertDayOfWeek(date) ,
+                                LessonNumber = lessonNumber ,
+                                WeekNumber = weekNumber ,
+                                WeekType = GetWeekType(weekNumber)
+                            });
+                        }
+                    }
+
+                    date = date .AddDays(1);
+                }
+            }
+
+            return slots
+                .OrderBy(x => x .Date)
+                .ThenBy(x => x .LessonNumber)
+                .ToList();
+        }
+
+        private TimeSlot FindBestSlot (
+            LessonTask task ,
+            List<TimeSlot> slots ,
+            List<PlacedEntry> placedEntries ,
+            string academicYear ,
+            int semester ,
+            bool considerTeacherConflicts ,
+            bool considerRoomConflicts ,
+            bool considerGroupConflicts ,
+            bool considerWeeklyLoad)
+        {
+            /*
+             * Первый проход — стараемся НЕ ставить один и тот же предмет рядом.
+             * Второй проход — если иначе не получается, разрешаем соседство одинакового предмета.
+             */
+            foreach ( bool allowSameSubjectNear in new[] { false , true } )
+            {
+                var orderedSlots = slots
+                    /*
+                     * Сначала распределяем занятия равномерно по дням недели.
+                     * Это важно, чтобы генератор не заполнял только понедельник-четверг,
+                     * оставляя пятницу пустой.
+                     */
+                    .OrderBy(x => CountGroupLessonsInWeek(task .GroupId , x .WeekNumber , placedEntries))
+                    .ThenBy(x => CountGroupLessonsInDay(task .GroupId , x .Date , placedEntries))
+                    .ThenBy(x => GetExpectedLessonNumber(task .GroupId , x .Date , placedEntries , x .LessonNumber))
+                    .ThenBy(x => x .Date)
+                    .ThenBy(x => x .LessonNumber)
+                    .ToList();
+
+                foreach ( var slot in orderedSlots )
+                {
+                    if ( !CanPlaceTask(
+                        task ,
+                        slot ,
+                        placedEntries ,
+                        academicYear ,
+                        semester ,
+                        considerTeacherConflicts ,
+                        considerRoomConflicts ,
+                        considerGroupConflicts ,
+                        considerWeeklyLoad ,
+                        allowSameSubjectNear) )
+                    {
+                        continue;
+                    }
+
+                    return slot;
+                }
+            }
+
+            return null;
+        }
+
+        private int GetExpectedLessonNumber (
+            int groupId ,
+            DateTime date ,
+            List<PlacedEntry> placedEntries ,
+            int lessonNumber)
+        {
+            /*
+             * Метод нужен, чтобы убрать "окна".
+             * Если в день уже стоит 1 пара, следующей предпочтительной будет 2 пара.
+             * Если стоят 1 и 2, предпочтительной будет 3 и т.д.
+             */
+            int lessonsInDay = CountGroupLessonsInDay(groupId , date , placedEntries);
+            int expectedLessonNumber = lessonsInDay + 1;
+
+            if ( lessonNumber == expectedLessonNumber )
+                return 0;
+
+            if ( lessonNumber < expectedLessonNumber )
+                return 1;
+
+            return 2 + lessonNumber;
+        }
+
+        private bool CanPlaceTask (
+            LessonTask task ,
+            TimeSlot slot ,
+            List<PlacedEntry> placedEntries ,
+            string academicYear ,
+            int semester ,
+            bool considerTeacherConflicts ,
+            bool considerRoomConflicts ,
+            bool considerGroupConflicts ,
+            bool considerWeeklyLoad ,
+            bool allowSameSubjectNear)
+        {
+            if ( slot .DayOfWeek < 1 || slot .DayOfWeek > 5 )
+                return false;
+
+            if ( task .IsClassHour )
+            {
+                // Классный час / "Разговоры о важном" не входят в 36 часов
+                // и могут стоять отдельной 5-й парой.
+                if ( slot .LessonNumber != ClassHourLessonNumber )
+                    return false;
+            }
+            else
+            {
+                // Обычные предметы ставятся только в пары 1-4.
+                if ( slot .LessonNumber > MaxLessonsPerDay )
+                    return false;
+
+                if ( CountGroupLessonsInDay(task .GroupId , slot .Date , placedEntries) >= MaxLessonsPerDay )
+                    return false;
+
+                if ( considerWeeklyLoad &&
+                    CountGroupLessonsInWeek(task .GroupId , slot .WeekNumber , placedEntries) >= MaxLessonsPerWeek )
+                    return false;
+            }
+
+            if ( considerGroupConflicts &&
+                HasGroupConflict(task .GroupId , slot , placedEntries , academicYear , semester) )
+                return false;
+
+            if ( considerTeacherConflicts &&
+                HasTeacherConflict(task .TeacherId , slot , placedEntries , academicYear , semester) )
+                return false;
+
+            if ( considerRoomConflicts &&
+                task .RoomId .HasValue &&
+                HasRoomConflict(task .RoomId .Value , slot , placedEntries , academicYear , semester) )
+                return false;
+
+            if ( !allowSameSubjectNear &&
+                HasSameSubjectNear(task , slot , placedEntries) )
+                return false;
+
+            return true;
+        }
+
+        private bool HasSameSubjectNear (
+            LessonTask task ,
+            TimeSlot slot ,
+            List<PlacedEntry> placedEntries)
+        {
+            return placedEntries .Any(x =>
+                x .GroupId == task .GroupId &&
+                x .CurriculumItemId == task .CurriculumItemId &&
+                x .ScheduleDate == slot .Date &&
+                Math .Abs(x .LessonNumber - slot .LessonNumber) == 1);
+        }
+
+        private bool HasGroupConflict (
+            int groupId ,
+            TimeSlot slot ,
+            List<PlacedEntry> placedEntries ,
+            string academicYear ,
+            int semester)
+        {
+            bool memoryConflict = placedEntries .Any(x =>
+                x .GroupId == groupId &&
+                x .ScheduleDate == slot .Date &&
+                x .LessonNumber == slot .LessonNumber);
+
+            if ( memoryConflict )
+                return true;
+
+            return Exists(@"
+SELECT COUNT(*)
+FROM ScheduleEntries
+WHERE GroupId = @GroupId
+  AND ScheduleDate = @ScheduleDate
+  AND LessonNumber = @LessonNumber
+  AND AcademicYear = @AcademicYear
+  AND Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@ScheduleDate" , slot .Date) ,
+                new SqlParameter("@LessonNumber" , slot .LessonNumber) ,
+                new SqlParameter("@AcademicYear" , academicYear) ,
+                new SqlParameter("@Semester" , semester));
+        }
+
+        private bool HasTeacherConflict (
+            int teacherId ,
+            TimeSlot slot ,
+            List<PlacedEntry> placedEntries ,
+            string academicYear ,
+            int semester)
+        {
+            bool memoryConflict = placedEntries .Any(x =>
+                x .TeacherId == teacherId &&
+                x .ScheduleDate == slot .Date &&
+                x .LessonNumber == slot .LessonNumber);
+
+            if ( memoryConflict )
+                return true;
+
+            return Exists(@"
+SELECT COUNT(*)
+FROM ScheduleEntries
+WHERE TeacherId = @TeacherId
+  AND ScheduleDate = @ScheduleDate
+  AND LessonNumber = @LessonNumber
+  AND AcademicYear = @AcademicYear
+  AND Semester = @Semester" ,
+                new SqlParameter("@TeacherId" , teacherId) ,
+                new SqlParameter("@ScheduleDate" , slot .Date) ,
+                new SqlParameter("@LessonNumber" , slot .LessonNumber) ,
+                new SqlParameter("@AcademicYear" , academicYear) ,
+                new SqlParameter("@Semester" , semester));
+        }
+
+        private bool HasRoomConflict (
+            int roomId ,
+            TimeSlot slot ,
+            List<PlacedEntry> placedEntries ,
+            string academicYear ,
+            int semester)
+        {
+            bool memoryConflict = placedEntries .Any(x =>
+                x .RoomId .HasValue &&
+                x .RoomId .Value == roomId &&
+                x .ScheduleDate == slot .Date &&
+                x .LessonNumber == slot .LessonNumber);
+
+            if ( memoryConflict )
+                return true;
+
+            return Exists(@"
+SELECT COUNT(*)
+FROM ScheduleEntries
+WHERE RoomId = @RoomId
+  AND ScheduleDate = @ScheduleDate
+  AND LessonNumber = @LessonNumber
+  AND AcademicYear = @AcademicYear
+  AND Semester = @Semester" ,
+                new SqlParameter("@RoomId" , roomId) ,
+                new SqlParameter("@ScheduleDate" , slot .Date) ,
+                new SqlParameter("@LessonNumber" , slot .LessonNumber) ,
+                new SqlParameter("@AcademicYear" , academicYear) ,
+                new SqlParameter("@Semester" , semester));
+        }
+
+        private int SaveScheduleEntry (
+            LessonTask task ,
+            TimeSlot slot ,
+            string academicYear ,
+            int semester)
+        {
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+INSERT INTO ScheduleEntries
+(
+    ScheduleDate,
+    DayOfWeek,
+    LessonNumber,
+    WeekType,
+    GroupId,
+    TeacherId,
+    SubjectId,
+    RoomId,
+    EntryType,
+    IsReplacement,
+    IsGenerated,
+    Notes,
+    AcademicYear,
+    Semester,
+    CurriculumItemId,
+    AssignmentId,
+    CreatedAt
+)
+OUTPUT INSERTED.Id
+VALUES
+(
+    @ScheduleDate,
+    @DayOfWeek,
+    @LessonNumber,
+    @WeekType,
+    @GroupId,
+    @TeacherId,
+    @SubjectId,
+    @RoomId,
+    @EntryType,
+    0,
+    1,
+    @Notes,
+    @AcademicYear,
+    @Semester,
+    @CurriculumItemId,
+    @AssignmentId,
+    GETDATE()
+)";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@ScheduleDate" , slot .Date);
+                    command .Parameters .AddWithValue("@DayOfWeek" , slot .DayOfWeek);
+                    command .Parameters .AddWithValue("@LessonNumber" , slot .LessonNumber);
+                    command .Parameters .AddWithValue("@WeekType" , slot .WeekType);
+                    command .Parameters .AddWithValue("@GroupId" , task .GroupId);
+                    command .Parameters .AddWithValue("@TeacherId" , task .TeacherId);
+
+                    SqlParameter subjectIdParameter = new SqlParameter("@SubjectId" , SqlDbType .Int);
+                    subjectIdParameter .Value = task .SubjectId .HasValue
+                        ? (object)task .SubjectId .Value
+                        : DBNull .Value;
+                    command .Parameters .Add(subjectIdParameter);
+
+                    SqlParameter roomIdParameter = new SqlParameter("@RoomId" , SqlDbType .Int);
+                    roomIdParameter .Value = task .RoomId .HasValue
+                        ? (object)task .RoomId .Value
+                        : DBNull .Value;
+                    command .Parameters .Add(roomIdParameter);
+
+                    command .Parameters .AddWithValue("@EntryType" , task .IsClassHour ? "Классный час" : "Занятие");
+                    command .Parameters .AddWithValue("@Notes" , task .IsClassHour ? "Сгенерировано автоматически как классный час" : "Сгенерировано автоматически");
+                    command .Parameters .AddWithValue("@AcademicYear" , academicYear);
+                    command .Parameters .AddWithValue("@Semester" , semester);
+                    command .Parameters .AddWithValue("@CurriculumItemId" , task .CurriculumItemId);
+                    command .Parameters .AddWithValue("@AssignmentId" , task .AssignmentId);
+
+                    return Convert .ToInt32(command .ExecuteScalar());
+                }
+            }
+        }
+
+        private List<AcademicPeriodInfo> GetTheoreticalPeriods (
+            int groupId ,
+            string academicYear ,
+            int semester)
+        {
+            var result = new List<AcademicPeriodInfo>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT
+    acp.StartWeek,
+    acp.EndWeek,
+    acp.StartDate,
+    acp.EndDate
+FROM AcademicCalendarPeriods acp
+INNER JOIN AcademicCalendars ac ON ac.Id = acp.AcademicCalendarId
+WHERE acp.GroupId = @GroupId
+  AND ac.AcademicYear = @AcademicYear
+  AND acp.PeriodType LIKE N'%Теорет%'
+ORDER BY acp.StartDate";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+                    command .Parameters .AddWithValue("@AcademicYear" , academicYear);
+
+                    using ( SqlDataReader reader = command .ExecuteReader() )
+                    {
+                        while ( reader .Read() )
+                        {
+                            DateTime startDate = Convert .ToDateTime(reader["StartDate"]);
+                            DateTime endDate = Convert .ToDateTime(reader["EndDate"]);
+
+                            if ( !IsPeriodForSemester(startDate , semester) )
+                                continue;
+
+                            result .Add(new AcademicPeriodInfo
+                            {
+                                StartWeek = Convert .ToInt32(reader["StartWeek"]) ,
+                                EndWeek = Convert .ToInt32(reader["EndWeek"]) ,
+                                StartDate = startDate ,
+                                EndDate = endDate
+                            });
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private bool IsPeriodForSemester (DateTime startDate , int semester)
+        {
+            if ( semester % 2 == 1 )
+                return startDate .Month >= 8 && startDate .Month <= 12;
+
+            return startDate .Month >= 1 && startDate .Month <= 7;
+        }
+
+        private bool IsAllowedStudyDay (DateTime date)
+        {
+            return date .DayOfWeek != DayOfWeek .Saturday &&
+                   date .DayOfWeek != DayOfWeek .Sunday;
+        }
+
+        private int ConvertDayOfWeek (DateTime date)
+        {
+            switch ( date .DayOfWeek )
+            {
+                case DayOfWeek .Monday: return 1;
+                case DayOfWeek .Tuesday: return 2;
+                case DayOfWeek .Wednesday: return 3;
+                case DayOfWeek .Thursday: return 4;
+                case DayOfWeek .Friday: return 5;
+                case DayOfWeek .Saturday: return 6;
+                case DayOfWeek .Sunday: return 7;
+                default: return 0;
+            }
+        }
+
+        private string GetWeekType (int weekNumber)
+        {
+            return weekNumber % 2 == 0 ? "Четная" : "Нечетная";
+        }
+
+        private int CountGroupLessonsInDay (
+            int groupId ,
+            DateTime date ,
+            List<PlacedEntry> placedEntries)
+        {
+            /*
+             * Сейчас считаем только обычные учебные занятия.
+             * В будущем классный час / "Разговоры о важном" лучше сохранять
+             * отдельным EntryType, например "Классный час".
+             * Тогда его можно будет не учитывать в дневной нагрузке студентов.
+             */
+            return placedEntries .Count(x =>
+                x .GroupId == groupId &&
+                x .ScheduleDate == date .Date &&
+                !x .IsClassHour);
+        }
+
+        private int CountGroupLessonsInWeek (
+            int groupId ,
+            int weekNumber ,
+            List<PlacedEntry> placedEntries)
+        {
+            return placedEntries .Count(x =>
+                x .GroupId == groupId &&
+                x .WeekNumber == weekNumber &&
+                !x .IsClassHour);
+        }
+
+
+        private bool IsClassHourSubject (string subjectName)
+        {
+            if ( string .IsNullOrWhiteSpace(subjectName) )
+                return false;
+
+            string value = subjectName .Trim();
+
+            return value .IndexOf("класс" , StringComparison .OrdinalIgnoreCase) >= 0
+                || value .IndexOf("кл.час" , StringComparison .OrdinalIgnoreCase) >= 0
+                || value .IndexOf("разговор" , StringComparison .OrdinalIgnoreCase) >= 0
+                || value .IndexOf("важн" , StringComparison .OrdinalIgnoreCase) >= 0;
+        }
+
+        private int ConvertHoursToLessons (decimal hours)
+        {
+            if ( hours <= 0 )
+                return 0;
+
+            return (int)Math .Ceiling(hours / HoursPerLesson);
+        }
+
+        private bool HasCurriculumPlan (int groupId)
+        {
+            return Exists(@"
+SELECT COUNT(*)
+FROM CurriculumPlans
+WHERE GroupId = @GroupId" ,
+                new SqlParameter("@GroupId" , groupId));
+        }
+
+        private bool HasSemesterSubjects (int groupId , int semester)
+        {
+            return Exists(@"
+SELECT COUNT(*)
+FROM CurriculumItemSemesters cis
+INNER JOIN CurriculumItems ci ON ci.Id = cis.CurriculumItemId
+INNER JOIN CurriculumPlans cp ON cp.Id = ci.CurriculumPlanId
+WHERE cp.GroupId = @GroupId
+  AND cis.Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+        }
+
+        private bool HasCalendar (int groupId , string academicYear)
+        {
+            return Exists(@"
+SELECT COUNT(*)
+FROM AcademicCalendarPeriods acp
+INNER JOIN AcademicCalendars ac ON ac.Id = acp.AcademicCalendarId
+WHERE acp.GroupId = @GroupId
+  AND ac.AcademicYear = @AcademicYear" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@AcademicYear" , academicYear));
+        }
+
+        private bool HasTheoreticalPeriods (int groupId , string academicYear , int semester)
+        {
+            return GetTheoreticalPeriods(groupId , academicYear , semester) .Count > 0;
+        }
+
+        private bool HasAssignments (int groupId , int semester)
+        {
+            return Exists(@"
+SELECT COUNT(*)
+FROM TeacherSubjectAssignments
+WHERE GroupId = @GroupId
+  AND Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+        }
+
+        private bool AllAssignmentsHaveTeachers (int groupId , int semester)
+        {
+            int emptyCount = Count(@"
+SELECT COUNT(*)
+FROM TeacherSubjectAssignments
+WHERE GroupId = @GroupId
+  AND Semester = @Semester
+  AND TeacherId IS NULL" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+
+            int totalCount = Count(@"
+SELECT COUNT(*)
+FROM TeacherSubjectAssignments
+WHERE GroupId = @GroupId
+  AND Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+
+            return totalCount > 0 && emptyCount == 0;
+        }
+
+        private bool AllAssignmentsHaveRooms (int groupId , int semester)
+        {
+            int emptyCount = Count(@"
+SELECT COUNT(*)
+FROM TeacherSubjectAssignments
+WHERE GroupId = @GroupId
+  AND Semester = @Semester
+  AND RoomId IS NULL" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+
+            int totalCount = Count(@"
+SELECT COUNT(*)
+FROM TeacherSubjectAssignments
+WHERE GroupId = @GroupId
+  AND Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+
+            return totalCount > 0 && emptyCount == 0;
+        }
+
+        private decimal GetPlanHours (int groupId , int semester)
+        {
+            object value = Scalar(@"
+SELECT ISNULL(SUM(cis.TeacherHours), 0)
+FROM CurriculumItemSemesters cis
+INNER JOIN CurriculumItems ci ON ci.Id = cis.CurriculumItemId
+INNER JOIN CurriculumPlans cp ON cp.Id = ci.CurriculumPlanId
+WHERE cp.GroupId = @GroupId
+  AND cis.Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+
+            return Convert .ToDecimal(value);
+        }
+
+        private decimal GetAssignedHours (int groupId , int semester)
+        {
+            object value = Scalar(@"
+SELECT ISNULL(SUM(Hours), 0)
+FROM TeacherSubjectAssignments
+WHERE GroupId = @GroupId
+  AND Semester = @Semester" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester));
+
+            return Convert .ToDecimal(value);
+        }
+
+        private string GetTheoreticalPeriodInfo (int groupId , string academicYear , int semester)
+        {
+            var parts = new List<string>();
+            var periods = GetTheoreticalPeriods(groupId , academicYear , semester);
+
+            foreach ( var period in periods )
+            {
+                parts .Add(
+                    period .StartDate .ToString("dd.MM.yyyy") +
+                    " - " +
+                    period .EndDate .ToString("dd.MM.yyyy"));
+            }
+
+            if ( parts .Count == 0 )
+                return "Периоды не найдены";
+
+            return string .Join("; " , parts);
+        }
+
+        private bool Exists (string query , params SqlParameter[] parameters)
+        {
+            return Count(query , parameters) > 0;
+        }
+
+        private int Count (string query , params SqlParameter[] parameters)
+        {
+            object value = Scalar(query , parameters);
+
+            if ( value == null || value == DBNull .Value )
+                return 0;
+
+            return Convert .ToInt32(value);
+        }
+
+        private object Scalar (string query , params SqlParameter[] parameters)
+        {
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    foreach ( SqlParameter parameter in parameters )
+                        command .Parameters .Add(parameter);
+
+                    return command .ExecuteScalar();
+                }
+            }
+        }
+
+
+        public int CountGeneratedScheduleForGroups (
+            List<int> groupIds ,
+            string academicYear ,
+            DateTime? startDate ,
+            DateTime? endDate)
+        {
+            if ( groupIds == null || groupIds .Count == 0 )
+                return 0;
+
+            int total = 0;
+
+            foreach ( int groupId in groupIds .Distinct() )
+            {
+                total += Count(@"
+SELECT COUNT(*)
+FROM ScheduleEntries
+WHERE GroupId = @GroupId
+  AND AcademicYear = @AcademicYear
+  AND IsGenerated = 1
+  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
+                    new SqlParameter("@GroupId" , groupId) ,
+                    new SqlParameter("@AcademicYear" , academicYear) ,
+                    new SqlParameter("@StartDate" , (object)startDate ?? DBNull .Value) ,
+                    new SqlParameter("@EndDate" , (object)endDate ?? DBNull .Value));
+            }
+
+            return total;
+        }
+
+        public int DeleteGeneratedScheduleForGroups (
+            List<int> groupIds ,
+            string academicYear ,
+            DateTime? startDate ,
+            DateTime? endDate)
+        {
+            if ( groupIds == null || groupIds .Count == 0 )
+                return 0;
+
+            int total = 0;
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                foreach ( int groupId in groupIds .Distinct() )
+                {
+                    string query = @"
+DELETE FROM ScheduleEntries
+WHERE GroupId = @GroupId
+  AND AcademicYear = @AcademicYear
+  AND IsGenerated = 1
+  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)";
+
+                    using ( SqlCommand command = new SqlCommand(query , connection) )
+                    {
+                        command .Parameters .AddWithValue("@GroupId" , groupId);
+                        command .Parameters .AddWithValue("@AcademicYear" , academicYear);
+                        command .Parameters .AddWithValue("@StartDate" , (object)startDate ?? DBNull .Value);
+                        command .Parameters .AddWithValue("@EndDate" , (object)endDate ?? DBNull .Value);
+                        total += command .ExecuteNonQuery();
+                    }
+                }
+            }
+
+            return total;
+        }
+
+        public List<int> GetSemesters ( )
+        {
+            return new List<int> { 1 , 2 };
+        }
+
+        public List<GenerationReadinessItem> CheckReadinessForGroups (List<int> groupIds , int semester , string academicYear)
+        {
+            var result = new List<GenerationReadinessItem>();
+
+            if ( groupIds == null || groupIds .Count == 0 )
+            {
+                result .Add(new GenerationReadinessItem
+                {
+                    CheckName = "Выбор групп" ,
+                    Description = "Не выбраны группы для проверки готовности." ,
+                    IsSuccess = false
+                });
+                return result;
+            }
+
+            foreach ( int groupId in groupIds )
+            {
+                string groupName = GetGroupNameById(groupId);
+                foreach ( var item in CheckReadiness(groupId , semester , academicYear) )
+                {
+                    item .CheckName = groupName + ": " + item .CheckName;
+                    result .Add(item);
+                }
+            }
+
+            return result;
+        }
+
+        public CourseGenerationResult GenerateForGroups (List<int> groupIds , int semester , string academicYear , object periodOption)
+        {
+            DateTime? startDate = GetObjectDateProperty(periodOption , "StartDate");
+            DateTime? endDate = GetObjectDateProperty(periodOption , "EndDate");
+
+            return GenerateForGroups(groupIds , semester , academicYear , startDate , endDate , true , true , true , true , true);
+        }
+
+        public CourseGenerationResult GenerateForGroups (
+            List<int> groupIds ,
+            int semester ,
+            string academicYear ,
+            DateTime? startDate ,
+            DateTime? endDate ,
+            bool considerTeacherConflicts ,
+            bool considerRoomConflicts ,
+            bool considerGroupConflicts ,
+            bool considerLongSubjects ,
+            bool considerCalendar)
+        {
+            var result = new CourseGenerationResult
+            {
+                SelectedGroupsCount = groupIds == null ? 0 : groupIds .Count ,
+                SuccessCount = 0 ,
+                WarningCount = 0 ,
+                ErrorCount = 0 ,
+                TotalPlacedLessons = 0
+            };
+
+            if ( groupIds == null || groupIds .Count == 0 )
+                return result;
+
+            foreach ( int groupId in groupIds )
+            {
+                string groupName = GetGroupNameById(groupId);
+
+                try
+                {
+                    GenerationResult groupResult = GenerateSchedule(
+                        groupId ,
+                        semester ,
+                        academicYear ,
+                        startDate ,
+                        endDate ,
+                        considerTeacherConflicts ,
+                        considerRoomConflicts ,
+                        considerGroupConflicts ,
+                        considerLongSubjects ,
+                        considerCalendar);
+
+                    bool partial = groupResult .NotPlacedTasks > 0;
+
+                    if ( partial )
+                        result .WarningCount++;
+                    else
+                        result .SuccessCount++;
+
+                    result .TotalPlacedLessons += groupResult .PlacedTasks;
+
+                    result .Statuses .Add(new CourseGenerationStatusItem
+                    {
+                        GroupName = groupName ,
+                        Status = partial ? "Частично" : "Успешно" ,
+                        PlacedLessons = groupResult .PlacedTasks ,
+                        Details = groupResult .Message
+                    });
+
+                    if ( partial )
+                    {
+                        result .Conflicts .Add(new Conflict
+                        {
+                            GroupName = groupName ,
+                            ConflictType = "Неразмещённые занятия" ,
+                            Description = "Не удалось разместить занятий: " + groupResult .NotPlacedTasks + "." ,
+                            Recommendation = "Проверьте доступные учебные недели, кабинеты, занятость преподавателей и ограничения 18 пар в неделю / 4 пары в день."
+                        });
+                    }
+                }
+                catch ( Exception ex )
+                {
+                    result .ErrorCount++;
+
+                    result .Statuses .Add(new CourseGenerationStatusItem
+                    {
+                        GroupName = groupName ,
+                        Status = "Ошибка" ,
+                        PlacedLessons = 0 ,
+                        Details = ex .Message
+                    });
+
+                    result .Conflicts .Add(new Conflict
+                    {
+                        GroupName = groupName ,
+                        ConflictType = "Ошибка генерации" ,
+                        Description = ex .Message ,
+                        Recommendation = "Проверьте учебный план, нагрузку, преподавателей, кабинеты и график учебного процесса."
+                    });
+                }
+            }
+
+            return result;
+        }
+
+        public List<GeneratedScheduleEntryDisplayItem> GetGeneratedSchedule (List<int> groupIds , int semester , string academicYear , DateTime? startDate , DateTime? endDate)
+        {
+            var result = new List<GeneratedScheduleEntryDisplayItem>();
+
+            if ( groupIds == null )
+                return result;
+
+            foreach ( int groupId in groupIds )
+            {
+                result .AddRange(GetGeneratedSchedule(groupId , semester , academicYear)
+                    .Where(x => (!startDate .HasValue || x .ScheduleDate >= startDate .Value .Date) &&
+                                (!endDate .HasValue || x .ScheduleDate <= endDate .Value .Date) &&
+                                x .DayOfWeek >= 1 && x .DayOfWeek <= 5));
+            }
+
+            return result
+                .OrderBy(x => x .GroupName)
+                .ThenBy(x => x .ScheduleDate)
+                .ThenBy(x => x .LessonNumber)
+                .ToList();
+        }
+
+        public List<CourseScheduleWeekViewItem> BuildCourseWeekViews (List<int> groupIds , int semester , string academicYear , DateTime? startDate , DateTime? endDate)
+        {
+            var schedule = GetGeneratedSchedule(groupIds , semester , academicYear , startDate , endDate);
+            var result = new List<CourseScheduleWeekViewItem>();
+            var groups = schedule
+                .GroupBy(x => x .GroupName)
+                .Select((x , index) => new CourseScheduleGroupHeader
+                {
+                    GroupName = x .Key ,
+                    OrderNumber = index + 1
+                })
+                .ToList();
+
+            int weekIndex = 1;
+            foreach ( var week in schedule .GroupBy(x => GetWeekStart(x .ScheduleDate)) .OrderBy(x => x .Key) )
+            {
+                var view = new CourseScheduleWeekViewItem
+                {
+                    WeekIndex = weekIndex++ ,
+                    WeekStartDate = week .Key ,
+                    WeekEndDate = week .Key .AddDays(4)
+                };
+
+                foreach ( var group in groups )
+                    view .GroupHeaders .Add(group);
+
+                for ( int day = 1 ; day <= 5 ; day++ )
+                {
+                    var dayBlock = new CourseScheduleDayBlock
+                    {
+                        DayOfWeek = day ,
+                        DayName = GetRussianDayName(day) ,
+                        VerticalDayName = ToVerticalText(GetRussianDayName(day) .ToUpper())
+                    };
+
+                    for ( int lesson = 1 ; lesson <= MaxLessonsPerDay ; lesson++ )
+                    {
+                        var row = new CourseScheduleRow { LessonNumber = lesson };
+
+                        foreach ( var group in groups )
+                        {
+                            var lessonEntry = week .FirstOrDefault(x =>
+                                x .GroupName == group .GroupName &&
+                                x .DayOfWeek == day &&
+                                x .LessonNumber == lesson);
+
+                            row .Cells .Add(new CourseScheduleLessonCell
+                            {
+                                GroupName = group .GroupName ,
+                                HasLesson = lessonEntry != null ,
+                                SubjectName = lessonEntry == null ? "" : lessonEntry .SubjectName ,
+                                TeacherName = lessonEntry == null ? "" : lessonEntry .TeacherName ,
+                                RoomNumber = lessonEntry == null ? "" : lessonEntry .RoomNumber
+                            });
+                        }
+
+                        dayBlock .Rows .Add(row);
+                    }
+
+                    view .Days .Add(dayBlock);
+                }
+
+                result .Add(view);
+            }
+
+            return result;
+        }
+
+        private DateTime GetWeekStart (DateTime date)
+        {
+            int diff = ((int)date .DayOfWeek + 6) % 7;
+            return date .Date .AddDays(-diff);
+        }
+
+        private string GetRussianDayName (int day)
+        {
+            switch ( day )
+            {
+                case 1: return "Понедельник";
+                case 2: return "Вторник";
+                case 3: return "Среда";
+                case 4: return "Четверг";
+                case 5: return "Пятница";
+                default: return "";
+            }
+        }
+
+        private string ToVerticalText (string text)
+        {
+            if ( string .IsNullOrWhiteSpace(text) )
+                return "";
+
+            return string .Join("\n" , text .ToCharArray());
+        }
+
+        private void GetSemesterGenerationBounds (int groupId , string academicYear , int semester , out DateTime? startDate , out DateTime? endDate)
+        {
+            var periods = GetTheoreticalPeriods(groupId , academicYear , semester);
+
+            if ( periods .Count == 0 )
+            {
+                startDate = null;
+                endDate = null;
+                return;
+            }
+
+            startDate = periods .Min(x => x .StartDate);
+            endDate = periods .Max(x => x .EndDate);
+        }
+
+        private int CountStudyWeeks (int groupId , string academicYear , int semester , DateTime? startDate , DateTime? endDate)
+        {
+            var periods = GetTheoreticalPeriods(groupId , academicYear , semester);
+            var weekNumbers = new HashSet<int>();
+
+            foreach ( var period in periods )
+            {
+                DateTime rangeStart = startDate .HasValue && startDate .Value .Date > period .StartDate .Date
+                    ? startDate .Value .Date
+                    : period .StartDate .Date;
+
+                DateTime rangeEnd = endDate .HasValue && endDate .Value .Date < period .EndDate .Date
+                    ? endDate .Value .Date
+                    : period .EndDate .Date;
+
+                if ( rangeStart > rangeEnd )
+                    continue;
+
+                DateTime date = rangeStart;
+                while ( date <= rangeEnd )
+                {
+                    if ( IsAllowedStudyDay(date) )
+                    {
+                        int weekNumber = period .StartWeek + ((date .Date - period .StartDate .Date) .Days / 7);
+                        weekNumbers .Add(weekNumber);
+                    }
+
+                    date = date .AddDays(1);
+                }
+            }
+
+            return weekNumbers .Count;
+        }
+
+        private int CountAlreadyScheduledLessons (
+            int assignmentId ,
+            int groupId ,
+            int semester ,
+            string academicYear ,
+            DateTime? startDate ,
+            DateTime? endDate)
+        {
+            /*
+             * Здесь не считаем текущие автоматически сгенерированные записи,
+             * потому что перед новой генерацией они очищаются.
+             * Считаем только вручную внесённые пары и замены, чтобы в будущем
+             * можно было вычитать уже проведённые занятия.
+             */
+            return Count(@"
+SELECT COUNT(*)
+FROM ScheduleEntries
+WHERE GroupId = @GroupId
+  AND Semester = @Semester
+  AND AcademicYear = @AcademicYear
+  AND AssignmentId = @AssignmentId
+  AND ISNULL(IsGenerated, 0) = 0
+  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
+                new SqlParameter("@GroupId" , groupId) ,
+                new SqlParameter("@Semester" , semester) ,
+                new SqlParameter("@AcademicYear" , academicYear) ,
+                new SqlParameter("@AssignmentId" , assignmentId) ,
+                new SqlParameter("@StartDate" , (object)startDate ?? DBNull .Value) ,
+                new SqlParameter("@EndDate" , (object)endDate ?? DBNull .Value));
+        }
+
+        private DateTime? GetObjectDateProperty (object source , string propertyName)
+        {
+            if ( source == null )
+                return null;
+
+            var property = source .GetType() .GetProperty(propertyName);
+            if ( property == null )
+                return null;
+
+            object value = property .GetValue(source , null);
+            if ( value == null )
+                return null;
+
+            try
+            {
+                return Convert .ToDateTime(value);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private string GetGroupNameById (int groupId)
+        {
+            return GetGroups() .FirstOrDefault(x => x .Id == groupId)?.Name ?? ("ID " + groupId);
+        }
+
+        private class LessonAssignmentInfo
+        {
+            public int AssignmentId { get; set; }
+            public int GroupId { get; set; }
+            public int TeacherId { get; set; }
+            public int? SubjectId { get; set; }
+            public int? RoomId { get; set; }
+            public int CurriculumItemId { get; set; }
+            public decimal Hours { get; set; }
+            public int LessonsCount { get; set; }
+            public string SubjectIndex { get; set; }
+            public string SubjectName { get; set; }
+            public bool IsClassHour { get; set; }
+        }
+
+        private class LessonTask
+        {
+            public int Order { get; set; }
+            public int AssignmentId { get; set; }
+            public int GroupId { get; set; }
+            public int TeacherId { get; set; }
+            public int? SubjectId { get; set; }
+            public int? RoomId { get; set; }
+            public int CurriculumItemId { get; set; }
+            public string SubjectIndex { get; set; }
+            public string SubjectName { get; set; }
+            public bool IsClassHour { get; set; }
+        }
+
+        private class TimeSlot
+        {
+            public DateTime Date { get; set; }
+            public int DayOfWeek { get; set; }
+            public int LessonNumber { get; set; }
+            public int WeekNumber { get; set; }
+            public string WeekType { get; set; }
+        }
+
+        private class PlacedEntry
+        {
+            public int Id { get; set; }
+            public int GroupId { get; set; }
+            public int TeacherId { get; set; }
+            public int? RoomId { get; set; }
+            public int? SubjectId { get; set; }
+            public int CurriculumItemId { get; set; }
+            public int AssignmentId { get; set; }
+            public DateTime ScheduleDate { get; set; }
+            public int WeekNumber { get; set; }
+            public int LessonNumber { get; set; }
+            public bool IsClassHour { get; set; }
+        }
+
+        private class AcademicPeriodInfo
+        {
+            public int StartWeek { get; set; }
+            public int EndWeek { get; set; }
+            public DateTime StartDate { get; set; }
+            public DateTime EndDate { get; set; }
+        }
     }
 }

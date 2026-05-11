@@ -50,7 +50,38 @@ namespace Schedule_Generator .Services
 
             return result;
         }
+        public List<int> GetSemestersByGroup (int groupId)
+        {
+            var result = new List<int>();
 
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT DISTINCT cis.Semester
+FROM CurriculumPlans cp
+INNER JOIN CurriculumItems ci ON ci.CurriculumPlanId = cp.Id
+INNER JOIN CurriculumItemSemesters cis ON cis.CurriculumItemId = ci.Id
+WHERE cp.GroupId = @GroupId
+ORDER BY cis.Semester";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+
+                    using ( SqlDataReader reader = command .ExecuteReader() )
+                    {
+                        while ( reader .Read() )
+                        {
+                            result .Add(Convert .ToInt32(reader["Semester"]));
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
         public void Delete (int id)
         {
             using ( var connection = DatabaseHelper .GetConnection() )

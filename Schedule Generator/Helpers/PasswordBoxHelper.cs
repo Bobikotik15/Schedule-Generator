@@ -58,8 +58,7 @@ namespace Schedule_Generator .Helpers
 
         private static void OnBoundPasswordChanged (DependencyObject dp , DependencyPropertyChangedEventArgs e)
         {
-            PasswordBox passwordBox = dp as PasswordBox;
-            if ( passwordBox == null )
+            if ( !(dp is PasswordBox passwordBox) )
                 return;
 
             passwordBox .PasswordChanged -= HandlePasswordChanged;
@@ -72,8 +71,7 @@ namespace Schedule_Generator .Helpers
 
         private static void OnBindPasswordChanged (DependencyObject dp , DependencyPropertyChangedEventArgs e)
         {
-            PasswordBox passwordBox = dp as PasswordBox;
-            if ( passwordBox == null )
+            if ( !(dp is PasswordBox passwordBox) )
                 return;
 
             if ( (bool)e .OldValue )
@@ -85,8 +83,7 @@ namespace Schedule_Generator .Helpers
 
         private static void HandlePasswordChanged (object sender , RoutedEventArgs e)
         {
-            PasswordBox passwordBox = sender as PasswordBox;
-            if ( passwordBox == null )
+            if ( !(sender is PasswordBox passwordBox) )
                 return;
 
             SetUpdatingPassword(passwordBox , true);
