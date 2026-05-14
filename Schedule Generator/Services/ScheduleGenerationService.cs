@@ -8,21 +8,21 @@ using System .Linq;
 
 namespace Schedule_Generator .Services
 {
+    /// <summary>
+    /// Основной сервис генерации расписания.
+    /// Объединяет загрузку исходных данных, проверку готовности, построение слотов,
+    /// размещение занятий и сохранение результата в базу данных.
+    /// </summary>
     public class ScheduleGenerationService
     {
         private const int MaxLessonsPerDay = 4;
-        private const int ClassHourLessonNumber = 5;
         private const int MaxLessonsPerWeek = 18;
         private const int HoursPerLesson = 2;
 
-        /*
-         * Основная идея генерации:
-         * 1) Берём только теоретические учебные дни из графика учебного процесса.
-         * 2) Каникулы, практики, сессии и праздники не попадают в доступные слоты.
-         * 3) Для периода 2 месяца рассчитываем только долю часов семестра.
-         * 4) В неделю у группы не больше 18 пар, в день не больше 4 пар.
-         */
-
+        /// <summary>
+        /// Загружает список учебных групп, доступных для генерации расписания.
+        /// Дополнительно определяет номер курса по полю Course или по названию группы.
+        /// </summary>
         public List<GenerationGroupOption> GetGroups ( )
         {
             var result = new List<GenerationGroupOption>();
@@ -68,6 +68,10 @@ ORDER BY Name";
             return result;
         }
 
+        /// <summary>
+        /// Возвращает список курсов, найденных в справочнике групп.
+        /// Используется для режима генерации расписания сразу по курсу.
+        /// </summary>
         public List<int> GetCourses ( )
         {
             var result = new List<int>();
@@ -331,7 +335,7 @@ ORDER BY cis.Semester";
                 CheckName = "Кабинеты" ,
                 Description = hasRooms
                     ? "У всех назначений указан кабинет."
-                    : "Есть назначения без кабинета. Это не блокирует генерацию." ,
+                    : "Есть назначения без кабинета.Это не блокирует генерацию." ,
                 IsSuccess = hasRooms ,
                 IsWarning = !hasRooms
             });
@@ -345,7 +349,7 @@ ORDER BY cis.Semester";
                     CheckName = "Проверка часов" ,
                     Description =
                         "План по семестру: " + planHours .ToString("0.##") +
-                        " ч. | Назначено: " + assignedHours .ToString("0.##") + " ч." ,
+                        " ч.| Назначено: " + assignedHours .ToString("0.##") + " ч." ,
                     IsSuccess = hoursOk ,
                     IsWarning = assignedHours > planHours
                 });
@@ -466,7 +470,7 @@ ORDER BY ci.ItemIndex, ci.Name, t.FullName";
             var tasks = BuildLessonTasks(groupId , semester , academicYear , startDate , endDate);
 
             if ( tasks .Count == 0 )
-                throw new Exception("Нет занятий для распределения. Проверьте назначенную нагрузку.");
+                throw new Exception("Нет занятий для распределения.Проверьте назначенную нагрузку.");
 
             var slots = BuildAvailableSlots(groupId , academicYear , semester , startDate , endDate);
 
@@ -510,8 +514,7 @@ ORDER BY ci.ItemIndex, ci.Name, t.FullName";
                     AssignmentId = task .AssignmentId ,
                     ScheduleDate = slot .Date ,
                     WeekNumber = slot .WeekNumber ,
-                    LessonNumber = slot .LessonNumber ,
-                    IsClassHour = task .IsClassHour
+                    LessonNumber = slot .LessonNumber
                 });
             }
 
@@ -522,8 +525,8 @@ WHERE GroupId = @GroupId
   AND Semester = @Semester
   AND AcademicYear = @AcademicYear
   AND IsGenerated = 1
-  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
-  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
+  AND(@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND(@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
                 new SqlParameter("@GroupId" , groupId) ,
                 new SqlParameter("@Semester" , semester) ,
                 new SqlParameter("@AcademicYear" , academicYear) ,
@@ -537,8 +540,8 @@ WHERE GroupId = @GroupId
             if ( result .NotPlacedTasks > 0 )
             {
                 result .Message =
-                    "Расписание сформировано частично. Не удалось разместить занятий: " +
-                    result .NotPlacedTasks + ". Возможно, не хватает учебных слотов или слишком строгие ограничения.";
+                    "Расписание сформировано частично.Не удалось разместить занятий: " +
+                    result .NotPlacedTasks + ".Возможно, не хватает учебных слотов или слишком строгие ограничения.";
             }
             else
             {
@@ -565,8 +568,8 @@ WHERE GroupId = @GroupId
   AND Semester = @Semester
   AND AcademicYear = @AcademicYear
   AND IsGenerated = 1
-  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
-  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)";
+  AND(@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND(@EndDate IS NULL OR ScheduleDate <= @EndDate)";
 
                 using ( SqlCommand command = new SqlCommand(query , connection) )
                 {
@@ -773,8 +776,7 @@ ORDER BY ci.ItemIndex, ci.Name";
                         RoomId = assignment .RoomId ,
                         CurriculumItemId = assignment .CurriculumItemId ,
                         SubjectIndex = assignment .SubjectIndex ,
-                        SubjectName = assignment .SubjectName ,
-                        IsClassHour = IsClassHourSubject(assignment .SubjectName)
+                        SubjectName = assignment .SubjectName
                     });
 
                     taskOrder++;
@@ -810,7 +812,7 @@ ORDER BY ci.ItemIndex, ci.Name";
                     {
                         int weekNumber = period .StartWeek + ((date .Date - period .StartDate .Date) .Days / 7);
 
-                        for ( int lessonNumber = 1 ; lessonNumber <= ClassHourLessonNumber ; lessonNumber++ )
+                        for ( int lessonNumber = 1 ; lessonNumber <= MaxLessonsPerDay ; lessonNumber++ )
                         {
                             slots .Add(new TimeSlot
                             {
@@ -828,9 +830,9 @@ ORDER BY ci.ItemIndex, ci.Name";
             }
 
             return slots
-                .OrderBy(x => x .Date)
-                .ThenBy(x => x .LessonNumber)
-                .ToList();
+.OrderBy(x => x .Date)
+.ThenBy(x => x .LessonNumber)
+.ToList();
         }
 
         private TimeSlot FindBestSlot (
@@ -844,24 +846,21 @@ ORDER BY ci.ItemIndex, ci.Name";
             bool considerGroupConflicts ,
             bool considerWeeklyLoad)
         {
-            /*
-             * Первый проход — стараемся НЕ ставить один и тот же предмет рядом.
-             * Второй проход — если иначе не получается, разрешаем соседство одинакового предмета.
-             */
+            
             foreach ( bool allowSameSubjectNear in new[] { false , true } )
             {
                 var orderedSlots = slots
-                    /*
-                     * Сначала распределяем занятия равномерно по дням недели.
-                     * Это важно, чтобы генератор не заполнял только понедельник-четверг,
-                     * оставляя пятницу пустой.
-                     */
-                    .OrderBy(x => CountGroupLessonsInWeek(task .GroupId , x .WeekNumber , placedEntries))
-                    .ThenBy(x => CountGroupLessonsInDay(task .GroupId , x .Date , placedEntries))
-                    .ThenBy(x => GetExpectedLessonNumber(task .GroupId , x .Date , placedEntries , x .LessonNumber))
-                    .ThenBy(x => x .Date)
-                    .ThenBy(x => x .LessonNumber)
-                    .ToList();
+/*
+ * Сначала распределяем занятия равномерно по дням недели.
+ * Это важно, чтобы генератор не заполнял только понедельник-четверг,
+ * оставляя пятницу пустой.
+ */
+.OrderBy(x => CountGroupLessonsInWeek(task .GroupId , x .WeekNumber , placedEntries))
+.ThenBy(x => CountGroupLessonsInDay(task .GroupId , x .Date , placedEntries))
+.ThenBy(x => GetExpectedLessonNumber(task .GroupId , x .Date , placedEntries , x .LessonNumber))
+.ThenBy(x => x .Date)
+.ThenBy(x => x .LessonNumber)
+.ToList();
 
                 foreach ( var slot in orderedSlots )
                 {
@@ -880,11 +879,199 @@ ORDER BY ci.ItemIndex, ci.Name";
                         continue;
                     }
 
+                    // Кабинет выбирается в момент размещения:
+                    // 1) приоритетный кабинет преподавателя/назначения;
+                    // 2) второй кабинет, если указан формат 307/317;
+                    // 3) специальные кабинеты для рисунка/живописи;
+                    // 4) любой свободный кабинет для обычного предмета.
+                    int? resolvedRoomId = ResolveRoomForSlot(task , slot , placedEntries , academicYear , semester , considerRoomConflicts);
+                    if ( considerRoomConflicts && !resolvedRoomId .HasValue )
+                        continue;
+
+                    task .RoomId = resolvedRoomId;
                     return slot;
                 }
             }
 
             return null;
+        }
+
+
+        private int? ResolveRoomForSlot (
+            LessonTask task ,
+            TimeSlot slot ,
+            List<PlacedEntry> placedEntries ,
+            string academicYear ,
+            int semester ,
+            bool considerRoomConflicts)
+        {
+            var roomIds = GetCandidateRoomIds(task);
+
+            if ( roomIds .Count == 0 )
+                return considerRoomConflicts ? (int?)null : task .RoomId;
+
+            foreach ( int roomId in roomIds )
+            {
+                if ( !considerRoomConflicts || !HasRoomConflict(roomId , slot , placedEntries , academicYear , semester) )
+                    return roomId;
+            }
+
+            return null;
+        }
+
+        private List<int> GetCandidateRoomIds (LessonTask task)
+        {
+            var result = new List<int>();
+
+            Action<int?> addRoomId = id =>
+            {
+                if ( id .HasValue && id .Value > 0 && !result .Contains(id .Value) )
+                    result .Add(id .Value);
+            };
+
+            // 1. Приоритетный кабинет из назначения преподавателя.
+            if ( task .RoomId .HasValue && IsRealRoom(task .RoomId .Value) )
+            {
+                addRoomId(task .RoomId);
+
+                // 2. Если кабинет записан через дробь, например 307/317, оба считаются доступными.
+                foreach ( int linkedRoomId in GetLinkedRoomIds(task .RoomId .Value) )
+                    addRoomId(linkedRoomId);
+            }
+
+            // 3. Специальные предметы не раскидываем по любым кабинетам.
+            if ( IsSpecialArtSubject(task .SubjectName) )
+            {
+                foreach ( int id in GetRoomIdsByNumbers(new[] { "317" , "307" , "303" , "418" }) )
+                    addRoomId(id);
+
+                return result;
+            }
+
+            // 4. Обычные предметы можно ставить в любой свободный реальный кабинет.
+            foreach ( int id in GetAllRealRoomIds() )
+                addRoomId(id);
+
+            return result;
+        }
+
+        private bool IsSpecialArtSubject (string subjectName)
+        {
+            if ( string .IsNullOrWhiteSpace(subjectName) )
+                return false;
+
+            string value = subjectName .ToLowerInvariant();
+
+            return value .Contains("рис") ||
+                   value .Contains("рисунок") ||
+                   value .Contains("живоп") ||
+                   value .Contains("ижоц") ||
+                   value .Contains("дизайн") ||
+                   value .Contains("композиц") ||
+                   value .Contains("черчен") ||
+                   value .Contains("макет");
+        }
+
+        private bool IsRealRoom (int roomId)
+        {
+            string number = GetRoomNumberByIdSafe(roomId);
+            if ( string .IsNullOrWhiteSpace(number) )
+                return false;
+
+            string value = number .Trim() .ToLowerInvariant();
+            return value != "совм" && value != "совместитель" && value != "-" && value != "нет";
+        }
+
+        private List<int> GetLinkedRoomIds (int roomId)
+        {
+            string number = GetRoomNumberByIdSafe(roomId);
+            if ( string .IsNullOrWhiteSpace(number) || !number .Contains("/") )
+                return new List<int>();
+
+            var parts = number
+.Split(new[] { '/' , '\\' , ';' , ',' , ' ' } , StringSplitOptions .RemoveEmptyEntries)
+.Select(x => x .Trim())
+.Where(x => !string .IsNullOrWhiteSpace(x))
+.ToArray();
+
+            return GetRoomIdsByNumbers(parts);
+        }
+
+        private List<int> GetRoomIdsByNumbers (IEnumerable<string> numbers)
+        {
+            var result = new List<int>();
+            if ( numbers == null )
+                return result;
+
+            foreach ( string number in numbers )
+            {
+                if ( string .IsNullOrWhiteSpace(number) )
+                    continue;
+
+                int? id = GetRoomIdByNumber(number .Trim());
+                if ( id .HasValue && !result .Contains(id .Value) )
+                    result .Add(id .Value);
+            }
+
+            return result;
+        }
+
+        private int? GetRoomIdByNumber (string roomNumber)
+        {
+            if ( string .IsNullOrWhiteSpace(roomNumber) )
+                return null;
+
+            object value = Scalar(@"
+SELECT TOP 1 Id
+FROM Rooms
+WHERE LTRIM(RTRIM(Number)) = @Number" ,
+                new SqlParameter("@Number" , roomNumber));
+
+            if ( value == null || value == DBNull .Value )
+                return null;
+
+            return Convert .ToInt32(value);
+        }
+
+        private List<int> GetAllRealRoomIds ( )
+        {
+            var result = new List<int>();
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string query = @"
+SELECT Id, Number
+FROM Rooms
+WHERE Number IS NOT NULL
+ORDER BY Number";
+
+                using ( SqlCommand command = new SqlCommand(query , connection) )
+                using ( SqlDataReader reader = command .ExecuteReader() )
+                {
+                    while ( reader .Read() )
+                    {
+                        string number = reader["Number"] == DBNull .Value ? "" : reader["Number"] .ToString();
+                        string value = number .Trim() .ToLowerInvariant();
+
+                        if ( string .IsNullOrWhiteSpace(value) || value == "совм" || value == "совместитель" || value == "-" || value == "нет" )
+                            continue;
+
+                        int id = Convert .ToInt32(reader["Id"]);
+                        if ( !result .Contains(id) )
+                            result .Add(id);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        private string GetRoomNumberByIdSafe (int roomId)
+        {
+            object value = Scalar(@"SELECT Number FROM Rooms WHERE Id = @Id" , new SqlParameter("@Id" , roomId));
+            return value == null || value == DBNull .Value ? string .Empty : value .ToString();
         }
 
         private int GetExpectedLessonNumber (
@@ -925,26 +1112,12 @@ ORDER BY ci.ItemIndex, ci.Name";
             if ( slot .DayOfWeek < 1 || slot .DayOfWeek > 5 )
                 return false;
 
-            if ( task .IsClassHour )
-            {
-                // Классный час / "Разговоры о важном" не входят в 36 часов
-                // и могут стоять отдельной 5-й парой.
-                if ( slot .LessonNumber != ClassHourLessonNumber )
-                    return false;
-            }
-            else
-            {
-                // Обычные предметы ставятся только в пары 1-4.
-                if ( slot .LessonNumber > MaxLessonsPerDay )
-                    return false;
+            if ( CountGroupLessonsInDay(task .GroupId , slot .Date , placedEntries) >= MaxLessonsPerDay )
+                return false;
 
-                if ( CountGroupLessonsInDay(task .GroupId , slot .Date , placedEntries) >= MaxLessonsPerDay )
-                    return false;
-
-                if ( considerWeeklyLoad &&
-                    CountGroupLessonsInWeek(task .GroupId , slot .WeekNumber , placedEntries) >= MaxLessonsPerWeek )
-                    return false;
-            }
+            if ( considerWeeklyLoad &&
+                CountGroupLessonsInWeek(task .GroupId , slot .WeekNumber , placedEntries) >= MaxLessonsPerWeek )
+                return false;
 
             if ( considerGroupConflicts &&
                 HasGroupConflict(task .GroupId , slot , placedEntries , academicYear , semester) )
@@ -955,8 +1128,7 @@ ORDER BY ci.ItemIndex, ci.Name";
                 return false;
 
             if ( considerRoomConflicts &&
-                task .RoomId .HasValue &&
-                HasRoomConflict(task .RoomId .Value , slot , placedEntries , academicYear , semester) )
+                !ResolveRoomForSlot(task , slot , placedEntries , academicYear , semester , true) .HasValue )
                 return false;
 
             if ( !allowSameSubjectNear &&
@@ -1143,8 +1315,8 @@ VALUES
                         : DBNull .Value;
                     command .Parameters .Add(roomIdParameter);
 
-                    command .Parameters .AddWithValue("@EntryType" , task .IsClassHour ? "Классный час" : "Занятие");
-                    command .Parameters .AddWithValue("@Notes" , task .IsClassHour ? "Сгенерировано автоматически как классный час" : "Сгенерировано автоматически");
+                    command .Parameters .AddWithValue("@EntryType" , "Занятие");
+                    command .Parameters .AddWithValue("@Notes" , "Сгенерировано автоматически");
                     command .Parameters .AddWithValue("@AcademicYear" , academicYear);
                     command .Parameters .AddWithValue("@Semester" , semester);
                     command .Parameters .AddWithValue("@CurriculumItemId" , task .CurriculumItemId);
@@ -1248,16 +1420,10 @@ ORDER BY acp.StartDate";
             DateTime date ,
             List<PlacedEntry> placedEntries)
         {
-            /*
-             * Сейчас считаем только обычные учебные занятия.
-             * В будущем классный час / "Разговоры о важном" лучше сохранять
-             * отдельным EntryType, например "Классный час".
-             * Тогда его можно будет не учитывать в дневной нагрузке студентов.
-             */
+            
             return placedEntries .Count(x =>
                 x .GroupId == groupId &&
-                x .ScheduleDate == date .Date &&
-                !x .IsClassHour);
+                x .ScheduleDate == date .Date);
         }
 
         private int CountGroupLessonsInWeek (
@@ -1267,22 +1433,7 @@ ORDER BY acp.StartDate";
         {
             return placedEntries .Count(x =>
                 x .GroupId == groupId &&
-                x .WeekNumber == weekNumber &&
-                !x .IsClassHour);
-        }
-
-
-        private bool IsClassHourSubject (string subjectName)
-        {
-            if ( string .IsNullOrWhiteSpace(subjectName) )
-                return false;
-
-            string value = subjectName .Trim();
-
-            return value .IndexOf("класс" , StringComparison .OrdinalIgnoreCase) >= 0
-                || value .IndexOf("кл.час" , StringComparison .OrdinalIgnoreCase) >= 0
-                || value .IndexOf("разговор" , StringComparison .OrdinalIgnoreCase) >= 0
-                || value .IndexOf("важн" , StringComparison .OrdinalIgnoreCase) >= 0;
+                x .WeekNumber == weekNumber);
         }
 
         private int ConvertHoursToLessons (decimal hours)
@@ -1485,8 +1636,8 @@ FROM ScheduleEntries
 WHERE GroupId = @GroupId
   AND AcademicYear = @AcademicYear
   AND IsGenerated = 1
-  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
-  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
+  AND(@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND(@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
                     new SqlParameter("@GroupId" , groupId) ,
                     new SqlParameter("@AcademicYear" , academicYear) ,
                     new SqlParameter("@StartDate" , (object)startDate ?? DBNull .Value) ,
@@ -1518,8 +1669,8 @@ DELETE FROM ScheduleEntries
 WHERE GroupId = @GroupId
   AND AcademicYear = @AcademicYear
   AND IsGenerated = 1
-  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
-  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)";
+  AND(@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND(@EndDate IS NULL OR ScheduleDate <= @EndDate)";
 
                     using ( SqlCommand command = new SqlCommand(query , connection) )
                     {
@@ -1681,16 +1832,16 @@ WHERE GroupId = @GroupId
             foreach ( int groupId in groupIds )
             {
                 result .AddRange(GetGeneratedSchedule(groupId , semester , academicYear)
-                    .Where(x => (!startDate .HasValue || x .ScheduleDate >= startDate .Value .Date) &&
+.Where(x => (!startDate .HasValue || x .ScheduleDate >= startDate .Value .Date) &&
                                 (!endDate .HasValue || x .ScheduleDate <= endDate .Value .Date) &&
                                 x .DayOfWeek >= 1 && x .DayOfWeek <= 5));
             }
 
             return result
-                .OrderBy(x => x .GroupName)
-                .ThenBy(x => x .ScheduleDate)
-                .ThenBy(x => x .LessonNumber)
-                .ToList();
+.OrderBy(x => x .GroupName)
+.ThenBy(x => x .ScheduleDate)
+.ThenBy(x => x .LessonNumber)
+.ToList();
         }
 
         public List<CourseScheduleWeekViewItem> BuildCourseWeekViews (List<int> groupIds , int semester , string academicYear , DateTime? startDate , DateTime? endDate)
@@ -1698,13 +1849,13 @@ WHERE GroupId = @GroupId
             var schedule = GetGeneratedSchedule(groupIds , semester , academicYear , startDate , endDate);
             var result = new List<CourseScheduleWeekViewItem>();
             var groups = schedule
-                .GroupBy(x => x .GroupName)
-                .Select((x , index) => new CourseScheduleGroupHeader
-                {
-                    GroupName = x .Key ,
-                    OrderNumber = index + 1
-                })
-                .ToList();
+.GroupBy(x => x .GroupName)
+.Select((x , index) => new CourseScheduleGroupHeader
+{
+    GroupName = x .Key ,
+    OrderNumber = index + 1
+})
+.ToList();
 
             int weekIndex = 1;
             foreach ( var week in schedule .GroupBy(x => GetWeekStart(x .ScheduleDate)) .OrderBy(x => x .Key) )
@@ -1859,8 +2010,8 @@ WHERE GroupId = @GroupId
   AND AcademicYear = @AcademicYear
   AND AssignmentId = @AssignmentId
   AND ISNULL(IsGenerated, 0) = 0
-  AND (@StartDate IS NULL OR ScheduleDate >= @StartDate)
-  AND (@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
+  AND(@StartDate IS NULL OR ScheduleDate >= @StartDate)
+  AND(@EndDate IS NULL OR ScheduleDate <= @EndDate)" ,
                 new SqlParameter("@GroupId" , groupId) ,
                 new SqlParameter("@Semester" , semester) ,
                 new SqlParameter("@AcademicYear" , academicYear) ,
@@ -1909,7 +2060,6 @@ WHERE GroupId = @GroupId
             public int LessonsCount { get; set; }
             public string SubjectIndex { get; set; }
             public string SubjectName { get; set; }
-            public bool IsClassHour { get; set; }
         }
 
         private class LessonTask
@@ -1923,7 +2073,6 @@ WHERE GroupId = @GroupId
             public int CurriculumItemId { get; set; }
             public string SubjectIndex { get; set; }
             public string SubjectName { get; set; }
-            public bool IsClassHour { get; set; }
         }
 
         private class TimeSlot
@@ -1947,7 +2096,6 @@ WHERE GroupId = @GroupId
             public DateTime ScheduleDate { get; set; }
             public int WeekNumber { get; set; }
             public int LessonNumber { get; set; }
-            public bool IsClassHour { get; set; }
         }
 
         private class AcademicPeriodInfo

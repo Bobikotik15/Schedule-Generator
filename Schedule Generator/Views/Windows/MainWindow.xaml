@@ -196,7 +196,7 @@
             <Border.Background>
                 <LinearGradientBrush EndPoint="1,0" StartPoint="0,1">
                     <GradientStop Color="White"/>
-                    <GradientStop Color="#FFEDE5FF" Offset="1"/>
+                    <GradientStop Color="White" Offset="1"/>
                 </LinearGradientBrush>
             </Border.Background>
             <StackPanel>

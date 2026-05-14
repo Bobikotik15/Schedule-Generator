@@ -181,6 +181,7 @@
     <Compile Include="Models\GenerationPreviewEntry.cs" />
     <Compile Include="Models\GenerationReadinessItem.cs" />
     <Compile Include="Models\GenerationResult.cs" />
+    <Compile Include="Models\PlannerDisplayModels.cs" />
     <Compile Include="Models\ScheduleGenerationMode.cs" />
     <Compile Include="Models\ScheduleLessonRequest.cs" />
     <Compile Include="Models\SelectableGenerationGroup.cs" />
@@ -195,6 +196,7 @@
     <Compile Include="Services\GroupService.cs" />
     <Compile Include="Services\RoomService.cs" />
     <Compile Include="Services\ScheduleGenerationService.cs" />
+    <Compile Include="Services\SchedulePlannerService.cs" />
     <Compile Include="Services\TeacherService.cs" />
     <Compile Include="Services\TeacherSubjectAssignmentService.cs" />
     <Compile Include="Services\TeacherWorkloadService.cs" />
@@ -274,8 +276,6 @@
     <Compile Include="Core\RelayCommand.cs" />
     <Compile Include="Core\ViewModelLocator.cs" />
     <Compile Include="Data\Db\DatabaseHelper.cs" />
-    <Compile Include="Data\Db\DbInitializer.cs" />
-    <Compile Include="Data\Db\SqlConnectionFactory.cs" />
     <Compile Include="Data\Import\CurriculumImportService.cs" />
     <Compile Include="Data\Import\ExcelImportService.cs" />
     <Compile Include="Data\Import\TeacherImportService.cs" />

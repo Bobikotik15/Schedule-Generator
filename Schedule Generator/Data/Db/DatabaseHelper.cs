@@ -13,3 +13,4 @@ namespace Schedule_Generator .Data .Db
         }
     }
 }
+

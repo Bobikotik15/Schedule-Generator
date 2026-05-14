@@ -17,6 +17,7 @@ namespace Schedule_Generator .ViewModels
 {
     public class ScheduleCourseGenerationViewModel : BaseViewModel
     {
+
         private readonly ScheduleGenerationService _service;
 
         private MainGenerationPeriodOption _selectedGenerationPeriod;
@@ -513,7 +514,6 @@ namespace Schedule_Generator .ViewModels
                     MessageBox .Show("Есть ошибки готовности. Исправьте их перед генерацией." , "Генерация" , MessageBoxButton .OK , MessageBoxImage .Warning);
                     return;
                 }
-
                 int existingCount = _service .CountGeneratedScheduleForGroups(
                     selectedGroups .Select(x => x .Id) .ToList() ,
                     CurrentAcademicYear ,
@@ -553,7 +553,6 @@ namespace Schedule_Generator .ViewModels
                 {
                     int semester = semesterBlock .Key;
                     List<int> groupIds = semesterBlock .Select(x => x .Id) .ToList();
-
                     CourseGenerationResult result = _service .GenerateForGroups(
                         groupIds ,
                         semester ,
@@ -579,7 +578,12 @@ namespace Schedule_Generator .ViewModels
                 }
 
                 BuildGenerationStatusCourseGroups();
-                LoadGeneratedSchedule();
+
+                // ВАЖНО: не загружаем сразу всё расписание после генерации.
+                // На большом количестве групп это может перегрузить WPF-таблицу и приложение закрывается без окна ошибки.
+                // Пользователь может нажать «Загрузить основное расписание» отдельно после завершения генерации.
+                DetailEntries .Clear();
+                MainScheduleViews .Clear();
 
                 SummaryText = "Групп выбрано: " + selectedCount + "\n" +
                               "Успешно: " + successCount + "\n" +
@@ -592,8 +596,11 @@ namespace Schedule_Generator .ViewModels
             }
             catch ( Exception ex )
             {
-                StatusText = "Ошибка генерации: " + ex .Message;
-                MessageBox .Show(StatusText , "Генерация" , MessageBoxButton .OK , MessageBoxImage .Error);
+                string errorText = "Ошибка генерации: " + ex .Message;
+                if ( ex .InnerException != null )
+                    errorText += "\n\nВнутренняя ошибка: " + ex .InnerException .Message;
+                StatusText = errorText;
+                MessageBox .Show(errorText , "Генерация" , MessageBoxButton .OK , MessageBoxImage .Error);
             }
         }
 
@@ -1125,7 +1132,18 @@ namespace Schedule_Generator .ViewModels
             sb .Append(Xml(value));
             sb .AppendLine("</t></is></c>");
         }
+        private string Xml (string value)
+        {
+            if ( string .IsNullOrEmpty(value) )
+                return string .Empty;
 
+            return value
+                .Replace("&" , "&amp;")
+                .Replace("<" , "&lt;")
+                .Replace(">" , "&gt;")
+                .Replace("\"" , "&quot;")
+                .Replace("'" , "&apos;");
+        }
         private string GetExcelColumnName (int columnNumber)
         {
             string columnName = string .Empty;

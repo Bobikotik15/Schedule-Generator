@@ -386,16 +386,78 @@
                     </TabItem>
 
                     <TabItem Header="Конфликты и подсказки">
-                        <DataGrid ItemsSource="{Binding Conflicts}" AutoGenerateColumns="False" IsReadOnly="True" Margin="16" GridLinesVisibility="Horizontal" HeadersVisibility="Column">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="Группа" Binding="{Binding GroupName}" Width="110"/>
-                                <DataGridTextColumn Header="Дата" Binding="{Binding DateText}" Width="110"/>
-                                <DataGridTextColumn Header="Пара" Binding="{Binding LessonNumber}" Width="60"/>
-                                <DataGridTextColumn Header="Тип" Binding="{Binding ConflictType}" Width="160"/>
-                                <DataGridTextColumn Header="Описание" Binding="{Binding Description}" Width="*"/>
-                                <DataGridTextColumn Header="Что сделать" Binding="{Binding Recommendation}" Width="*"/>
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="18">
+                                <TextBlock Text="Конфликты и подсказки" FontSize="24" FontWeight="Bold" Foreground="{StaticResource TextBrush}"/>
+                                <TextBlock Text="Система показывает предметы, которые не удалось разместить, причину и рекомендуемое действие." FontSize="13" Foreground="{StaticResource MutedTextBrush}" Margin="0,4,0,16"/>
+
+                                <Border HorizontalAlignment="Center"
+                                        Margin="0,0,0,18"
+                                        Padding="18,10"
+                                        CornerRadius="16"
+                                        Background="#FFFFFF"
+                                        BorderBrush="{StaticResource BorderBrushSoft}"
+                                        BorderThickness="1">
+                                    <TextBlock FontWeight="SemiBold" Foreground="{StaticResource TextBrush}">
+                                        <Run Text="Найдено предупреждений: "/>
+                                        <Run Text="{Binding Conflicts.Count, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </Border>
+
+                                <ItemsControl ItemsSource="{Binding Conflicts}" HorizontalAlignment="Center">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel HorizontalAlignment="Center"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Width="430"
+                                                    MinHeight="220"
+                                                    Margin="10"
+                                                    Padding="16"
+                                                    CornerRadius="18"
+                                                    Background="#FFFBEB"
+                                                    BorderBrush="#FBBF24"
+                                                    BorderThickness="1">
+                                                <StackPanel>
+                                                    <Grid Margin="0,0,0,10">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding GroupName}" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextBrush}"/>
+                                                            <TextBlock Text="{Binding ConflictType}" FontSize="12" Foreground="#B45309" FontWeight="SemiBold" Margin="0,3,0,0"/>
+                                                        </StackPanel>
+                                                        <Border Grid.Column="1" Padding="10,6" CornerRadius="12" Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1">
+                                                            <TextBlock Text="Требует внимания" FontSize="12" FontWeight="SemiBold" Foreground="#C2410C"/>
+                                                        </Border>
+                                                    </Grid>
+
+                                                    <Border Height="1" Background="#FDE68A" Margin="0,0,0,12"/>
+
+                                                    <TextBlock Text="Проблема" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                                    <TextBlock Text="{Binding Description}" FontSize="12" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Margin="0,5,0,12"/>
+
+                                                    <TextBlock Text="Что сделать" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                                    <Border Padding="10" CornerRadius="12" Background="#FFFFFF" BorderBrush="#FCD34D" BorderThickness="1" Margin="0,5,0,0">
+                                                        <TextBlock Text="{Binding Recommendation}" FontSize="12" Foreground="{StaticResource MutedTextBrush}" TextWrapping="Wrap"/>
+                                                    </Border>
+
+                                                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                                        <TextBlock Text="Дата: " FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                                        <TextBlock Text="{Binding DateText}" FontSize="11" Foreground="{StaticResource TextBrush}" Margin="0,0,12,0"/>
+                                                        <TextBlock Text="Пара: " FontSize="11" Foreground="{StaticResource MutedTextBrush}"/>
+                                                        <TextBlock Text="{Binding LessonNumber}" FontSize="11" Foreground="{StaticResource TextBrush}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
                     </TabItem>
 
                     <TabItem Header="Итог по группам">
@@ -420,15 +482,15 @@
                                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                                                             <TextBlock Foreground="#047857" FontWeight="SemiBold" Margin="0,0,16,0">
                                                                 <Run Text="Успешно: "/>
-                                                                <Run Text="{Binding ReadyCount}"/>
+                                                                <Run Text="{Binding ReadyCount, Mode=OneWay}"/>
                                                             </TextBlock>
                                                             <TextBlock Foreground="#B45309" FontWeight="SemiBold" Margin="0,0,16,0">
                                                                 <Run Text="Частично: "/>
-                                                                <Run Text="{Binding PartialCount}"/>
+                                                                <Run Text="{Binding PartialCount, Mode=OneWay}"/>
                                                             </TextBlock>
                                                             <TextBlock Foreground="#B91C1C" FontWeight="SemiBold">
                                                                 <Run Text="Ошибки: "/>
-                                                                <Run Text="{Binding ErrorCount}"/>
+                                                                <Run Text="{Binding ErrorCount, Mode=OneWay}"/>
                                                             </TextBlock>
                                                         </StackPanel>
                                                     </Grid>
