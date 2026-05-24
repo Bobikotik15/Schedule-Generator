@@ -26,6 +26,9 @@ namespace Schedule_Generator .ViewModels
         private string _selectedCourse;
         private string _subjectSearchText;
         private string _statusText;
+        private double _workloadFillPercent;
+        private int _filledSubjectsCount;
+        private int _totalSubjectsCount;
 
         public string Title
         {
@@ -90,6 +93,40 @@ namespace Schedule_Generator .ViewModels
             set { SetProperty(ref _statusText , value); }
         }
 
+        public double WorkloadFillPercent
+        {
+            get { return _workloadFillPercent; }
+            set
+            {
+                if ( SetProperty(ref _workloadFillPercent , value) )
+                    OnPropertyChanged(nameof(WorkloadFillPercentText));
+            }
+        }
+
+        public string WorkloadFillPercentText
+        {
+            get
+            {
+                if ( _totalSubjectsCount <= 0 )
+                    return "0% (0 из 0)";
+
+                return string .Format("{0:0}% ({1} из {2})" , WorkloadFillPercent , _filledSubjectsCount , _totalSubjectsCount);
+            }
+        }
+
+        public string SelectedSubjectInfoText
+        {
+            get
+            {
+                if ( SelectedSubject == null )
+                    return "";
+
+                return "План: " + SelectedSubject .TeacherHours +
+                       " | Назначено: " + SelectedSubject .AssignedHours +
+                       " | Осталось: " + SelectedSubject .RemainingHours;
+            }
+        }
+
         public Group SelectedGroup
         {
             get { return _selectedGroup; }
@@ -122,6 +159,7 @@ namespace Schedule_Generator .ViewModels
                 if ( SetProperty(ref _selectedSubject , value) )
                 {
                     LoadAssignmentsForSelectedSubject();
+                    OnPropertyChanged(nameof(SelectedSubjectInfoText));
                 }
             }
         }
@@ -328,6 +366,7 @@ namespace Schedule_Generator .ViewModels
 
             SelectedSubject = null;
             SelectedAssignment = null;
+            ResetFillPercent();
 
             if ( SelectedGroup == null )
                 return;
@@ -376,6 +415,7 @@ namespace Schedule_Generator .ViewModels
 
             SelectedSubject = null;
             SelectedAssignment = null;
+            ResetFillPercent();
 
             if ( SelectedGroup == null || SelectedSemester <= 0 )
                 return;
@@ -387,9 +427,21 @@ namespace Schedule_Generator .ViewModels
                     SelectedSemester);
 
                 foreach ( var item in items )
+                {
+                    string index = item .ItemIndex == null ? "" : item .ItemIndex .Trim() .ToUpper();
+
+                    bool isProfessionalModule =
+                        index .StartsWith("ПМ.") &&
+                        !index .Contains(".ЭК");
+
+                    if ( isProfessionalModule )
+                        continue;
+
                     Subjects .Add(item);
+                }
 
                 SubjectsView?.Refresh();
+                RecalculateFillPercent();
 
                 if ( Subjects .Count > 0 )
                     SelectedSubject = Subjects[0];
@@ -426,6 +478,8 @@ namespace Schedule_Generator .ViewModels
                     PrepareAssignmentRow(row);
                     Assignments .Add(row);
                 }
+
+                RefreshSelectedSubjectFromAssignments();
             }
             catch ( Exception ex )
             {
@@ -502,14 +556,18 @@ namespace Schedule_Generator .ViewModels
                     .Where(x => !x .IsEmpty || x .AssignmentId > 0)
                     .ToList();
 
+                bool isZeroHourSubject = SelectedSubject .TeacherHours <= 0;
+
                 var invalidRows = rowsToSave
-                    .Where(x => !x .IsValidForSave && x .AssignmentId == 0)
+                    .Where(x => x .AssignmentId == 0 && !IsRowValidForSave(x , isZeroHourSubject))
                     .ToList();
 
                 if ( invalidRows .Count > 0 )
                 {
                     MessageBox .Show(
-                        "В новых строках назначения нужно выбрать преподавателя и указать часы." ,
+                        isZeroHourSubject
+                            ? "В новых строках назначения нужно выбрать преподавателя. Для экзамена или предмета с 0 часов часы можно оставить равными 0."
+                            : "В новых строках назначения нужно выбрать преподавателя и указать часы." ,
                         "Проверка данных" ,
                         MessageBoxButton .OK ,
                         MessageBoxImage .Warning);
@@ -538,8 +596,6 @@ namespace Schedule_Generator .ViewModels
 
                 _assignmentService .SaveAssignments(rowsToSave);
 
-                StatusText = "Сохранено: " + DateTime .Now .ToString("HH:mm:ss");
-
                 int subjectId = SelectedSubject .CurriculumItemId;
 
                 LoadSubjects();
@@ -558,6 +614,20 @@ namespace Schedule_Generator .ViewModels
             }
         }
 
+        private bool IsRowValidForSave (WorkloadAssignmentRow row , bool isZeroHourSubject)
+        {
+            if ( row == null )
+                return false;
+
+            if ( !row .SelectedTeacherId .HasValue )
+                return false;
+
+            if ( isZeroHourSubject )
+                return true;
+
+            return row .Hours > 0;
+        }
+
         private void DeleteSelectedAssignment ( )
         {
             if ( SelectedAssignment == null )
@@ -567,6 +637,8 @@ namespace Schedule_Generator .ViewModels
             {
                 Assignments .Remove(SelectedAssignment);
                 SelectedAssignment = null;
+                RefreshSelectedSubjectFromAssignments();
+                RecalculateFillPercent();
                 return;
             }
 
@@ -583,17 +655,13 @@ namespace Schedule_Generator .ViewModels
             {
                 _assignmentService .DeleteAssignment(SelectedAssignment .AssignmentId);
 
-                MessageBox .Show(
-                    "Назначение удалено." ,
-                    "Удаление" ,
-                    MessageBoxButton .OK ,
-                    MessageBoxImage .Information);
-
                 int subjectId = SelectedSubject .CurriculumItemId;
 
                 LoadSubjects();
 
                 SelectedSubject = Subjects .FirstOrDefault(x => x .CurriculumItemId == subjectId);
+
+                StatusText = "Назначение удалено.";
             }
             catch ( Exception ex )
             {
@@ -645,13 +713,9 @@ namespace Schedule_Generator .ViewModels
                     SelectedGroup .Id ,
                     SelectedSemester);
 
-                MessageBox .Show(
-                    "Нагрузка преподавателя очищена." ,
-                    "Очистка преподавателя" ,
-                    MessageBoxButton .OK ,
-                    MessageBoxImage .Information);
-
                 LoadSubjects();
+
+                StatusText = "Нагрузка преподавателя очищена.";
             }
             catch ( Exception ex )
             {
@@ -696,13 +760,9 @@ namespace Schedule_Generator .ViewModels
                     SelectedGroup .Id ,
                     SelectedSemester);
 
-                MessageBox .Show(
-                    "Нагрузка семестра удалена." ,
-                    "Удаление нагрузки" ,
-                    MessageBoxButton .OK ,
-                    MessageBoxImage .Information);
-
                 LoadSubjects();
+
+                StatusText = "Нагрузка семестра удалена.";
             }
             catch ( Exception ex )
             {
@@ -717,6 +777,103 @@ namespace Schedule_Generator .ViewModels
         private void RefreshAll ( )
         {
             LoadSubjects();
+        }
+
+        private void RefreshSubjectAssignmentState (WorkloadSubjectItem subject)
+        {
+            if ( subject == null )
+                return;
+
+            try
+            {
+                var rows = _assignmentService .GetAssignmentsForSubject(
+                    subject .GroupId ,
+                    subject .Semester ,
+                    subject .CurriculumItemId);
+
+                decimal assignedHours = rows
+                    .Where(x => x .SelectedTeacherId .HasValue && x .Hours > 0)
+                    .Sum(x => x .Hours);
+
+                subject .AssignedHours = assignedHours;
+            }
+            catch
+            {
+                // Если не удалось уточнить назначенные часы, оставляем данные сервиса.
+            }
+        }
+
+        private void RefreshSelectedSubjectFromAssignments ( )
+        {
+            if ( SelectedSubject == null )
+                return;
+
+            decimal assignedHours = Assignments
+                .Where(x => x .SelectedTeacherId .HasValue && x .Hours > 0)
+                .Sum(x => x .Hours);
+
+            SelectedSubject .AssignedHours = assignedHours;
+
+            OnPropertyChanged(nameof(SelectedSubjectInfoText));
+            SubjectsView?.Refresh();
+        }
+
+        private void RecalculateFillPercent ( )
+        {
+            _totalSubjectsCount = Subjects .Count;
+            _filledSubjectsCount = 0;
+
+            foreach ( var subject in Subjects )
+            {
+                if ( IsSubjectFilled(subject) )
+                    _filledSubjectsCount++;
+            }
+
+            WorkloadFillPercent = _totalSubjectsCount == 0
+                ? 0
+                : (double)_filledSubjectsCount / _totalSubjectsCount * 100.0;
+
+            OnPropertyChanged(nameof(WorkloadFillPercentText));
+        }
+
+        private bool IsSubjectFilled (WorkloadSubjectItem subject)
+        {
+            if ( subject == null )
+                return false;
+
+            try
+            {
+                var rows = _assignmentService .GetAssignmentsForSubject(
+                    subject .GroupId ,
+                    subject .Semester ,
+                    subject .CurriculumItemId)
+                    .Where(x => x .SelectedTeacherId .HasValue)
+                    .ToList();
+
+                if ( rows .Count == 0 )
+                    return false;
+
+                if ( subject .TeacherHours <= 0 )
+                    return true;
+
+                decimal hours = rows
+                    .Where(x => x .Hours > 0)
+                    .Sum(x => x .Hours);
+
+                return hours >= subject .TeacherHours;
+            }
+            catch
+            {
+                return subject .TeacherHours > 0 && subject .AssignedHours >= subject .TeacherHours;
+            }
+        }
+
+        private void ResetFillPercent ( )
+        {
+            _filledSubjectsCount = 0;
+            _totalSubjectsCount = 0;
+            WorkloadFillPercent = 0;
+            OnPropertyChanged(nameof(WorkloadFillPercentText));
         }
     }
 }

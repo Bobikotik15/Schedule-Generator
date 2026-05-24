@@ -36,6 +36,12 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
+  <PropertyGroup>
+    <ApplicationIcon>skidmark.ico</ApplicationIcon>
+  </PropertyGroup>
+  <PropertyGroup>
+    <StartupObject>Schedule_Generator.App</StartupObject>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="DocumentFormat.OpenXml.Framework, Version=3.1.1.0, Culture=neutral, PublicKeyToken=8fb06cb64d019a17, processorArchitecture=MSIL">
       <HintPath>..\packages\DocumentFormat.OpenXml.Framework.3.1.1\lib\net46\DocumentFormat.OpenXml.Framework.dll</HintPath>
@@ -170,6 +176,8 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </ApplicationDefinition>
+    <Compile Include="Converters\ScheduleCellCenterTextConverter.cs" />
+    <Compile Include="Converters\WorkloadStatusToBrushConverter.cs" />
     <Compile Include="Core\AppEvents.cs" />
     <Compile Include="Models\AcademicCalendarDisplayItem.cs" />
     <Compile Include="Models\AcademicCalendarPeriodDisplayItem.cs" />
@@ -190,6 +198,7 @@
     <Compile Include="Models\TeacherWorkloadSummary.cs" />
     <Compile Include="Models\WorkloadAssignmentRow.cs" />
     <Compile Include="Models\WorkloadDistributionItem.cs" />
+    <Compile Include="Models\WorkloadSubjectDisplayItem.cs" />
     <Compile Include="Models\WorkloadSubjectItem.cs" />
     <Compile Include="Services\AcademicCalendarImportService.cs" />
     <Compile Include="Services\CurriculumPlanService.cs" />
@@ -272,23 +281,11 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Core\BaseViewModel.cs" />
-    <Compile Include="Core\Constants.cs" />
     <Compile Include="Core\RelayCommand.cs" />
-    <Compile Include="Core\ViewModelLocator.cs" />
     <Compile Include="Data\Db\DatabaseHelper.cs" />
-    <Compile Include="Data\Import\CurriculumImportService.cs" />
-    <Compile Include="Data\Import\ExcelImportService.cs" />
-    <Compile Include="Data\Import\TeacherImportService.cs" />
-    <Compile Include="Data\Import\WorkloadImportService.cs" />
-    <Compile Include="Data\Repositories\GroupRepository.cs" />
-    <Compile Include="Data\Repositories\ScheduleRepository.cs" />
-    <Compile Include="Data\Repositories\TeacherRepository.cs" />
-    <Compile Include="Data\Repositories\UserRepository.cs" />
     <Compile Include="Helpers\PasswordBoxHelper.cs" />
-    <Compile Include="Helpers\ValidationHelper.cs" />
     <Compile Include="Models\Conflict.cs" />
     <Compile Include="Models\Group.cs" />
-    <Compile Include="Models\ImportLogItem.cs" />
     <Compile Include="Models\Room.cs" />
     <Compile Include="Models\ScheduleEntry.cs" />
     <Compile Include="Models\Subject.cs" />
@@ -397,6 +394,8 @@
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Assets\" />
+    <Folder Include="Data\Import\" />
+    <Folder Include="Data\Repositories\" />
     <Folder Include="Views\Dialogs\" />
   </ItemGroup>
   <ItemGroup>
@@ -404,6 +403,9 @@
       <Project>{a66ed97e-8448-45fd-8423-fea5ec0bb03c}</Project>
       <Name>Schedule_Generator.Import</Name>
     </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="skidmark.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
   <Import Project="..\packages\Microsoft.Data.SqlClient.SNI.6.0.2\build\net462\Microsoft.Data.SqlClient.SNI.targets" Condition="Exists('..\packages\Microsoft.Data.SqlClient.SNI.6.0.2\build\net462\Microsoft.Data.SqlClient.SNI.targets')" />

@@ -19,6 +19,8 @@ namespace Schedule_Generator .Services
         private const int MaxLessonsPerWeek = 18;
         private const int HoursPerLesson = 2;
 
+        private int _currentGenerationRunId;
+
         /// <summary>
         /// Загружает список учебных групп, доступных для генерации расписания.
         /// Дополнительно определяет номер курса по полю Course или по названию группы.
@@ -426,31 +428,158 @@ ORDER BY ci.ItemIndex, ci.Name, t.FullName";
             return result;
         }
 
-        public GenerationResult GenerateSchedule (
-            int groupId ,
-            int semester ,
-            string academicYear ,
-            bool considerTeacherConflicts ,
-            bool considerRoomConflicts ,
-            bool considerGroupConflicts ,
-            bool considerWeeklyLoad ,
-            bool considerCalendar)
+        private void EnsureGenerationRunSchema ( )
         {
-            DateTime? startDate;
-            DateTime? endDate;
-            GetSemesterGenerationBounds(groupId , academicYear , semester , out startDate , out endDate);
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
 
-            return GenerateSchedule(
-                groupId ,
-                semester ,
-                academicYear ,
-                startDate ,
-                endDate ,
-                considerTeacherConflicts ,
-                considerRoomConflicts ,
-                considerGroupConflicts ,
-                considerWeeklyLoad ,
-                considerCalendar);
+                string sql = @"
+IF OBJECT_ID(N'ScheduleGenerationRuns', N'U') IS NULL
+BEGIN
+    CREATE TABLE ScheduleGenerationRuns
+    (
+        Id INT IDENTITY(1,1) PRIMARY KEY,
+        PeriodNumber INT NULL,
+        CourseNumber INT NULL,
+        Semester INT NULL,
+        AcademicYear NVARCHAR(20) NULL,
+        StartDate DATE NULL,
+        EndDate DATE NULL,
+        CreatedAt DATETIME NOT NULL DEFAULT GETDATE(),
+        Comment NVARCHAR(300) NULL
+    );
+END;
+
+IF COL_LENGTH('ScheduleEntries', 'GenerationRunId') IS NULL
+BEGIN
+    ALTER TABLE ScheduleEntries ADD GenerationRunId INT NULL;
+END;";
+
+                using ( SqlCommand command = new SqlCommand(sql , connection) )
+                {
+                    command .ExecuteNonQuery();
+                }
+            }
+        }
+
+        private int CreateGenerationRun (int semester , string academicYear , DateTime? startDate , DateTime? endDate , List<int> groupIds)
+        {
+            EnsureGenerationRunSchema();
+
+            int? courseNumber = TryGetSingleCourseNumber(groupIds);
+            int? periodNumber = TryGetPeriodNumber(startDate , endDate);
+
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string sql = @"
+INSERT INTO ScheduleGenerationRuns
+(
+    PeriodNumber,
+    CourseNumber,
+    Semester,
+    AcademicYear,
+    StartDate,
+    EndDate,
+    Comment,
+    CreatedAt
+)
+OUTPUT INSERTED.Id
+VALUES
+(
+    @PeriodNumber,
+    @CourseNumber,
+    @Semester,
+    @AcademicYear,
+    @StartDate,
+    @EndDate,
+    @Comment,
+    GETDATE()
+);";
+
+                using ( SqlCommand command = new SqlCommand(sql , connection) )
+                {
+                    command .Parameters .AddWithValue("@PeriodNumber" , periodNumber .HasValue ? (object)periodNumber .Value : DBNull .Value);
+                    command .Parameters .AddWithValue("@CourseNumber" , courseNumber .HasValue ? (object)courseNumber .Value : DBNull .Value);
+                    command .Parameters .AddWithValue("@Semester" , semester);
+                    command .Parameters .AddWithValue("@AcademicYear" , academicYear ?? "");
+                    command .Parameters .AddWithValue("@StartDate" , startDate .HasValue ? (object)startDate .Value .Date : DBNull .Value);
+                    command .Parameters .AddWithValue("@EndDate" , endDate .HasValue ? (object)endDate .Value .Date : DBNull .Value);
+                    command .Parameters .AddWithValue("@Comment" , "Генерация расписания");
+
+                    return Convert .ToInt32(command .ExecuteScalar());
+                }
+            }
+        }
+
+        private int? TryGetSingleCourseNumber (List<int> groupIds)
+        {
+            if ( groupIds == null || groupIds .Count == 0 )
+                return null;
+
+            var courses = new HashSet<int>();
+
+            foreach ( int groupId in groupIds )
+            {
+                int? course = GetCourseNumberByGroupId(groupId);
+                if ( course .HasValue )
+                    courses .Add(course .Value);
+            }
+
+            return courses .Count == 1 ? courses .First() : (int?)null;
+        }
+
+        private int? GetCourseNumberByGroupId (int groupId)
+        {
+            using ( SqlConnection connection = DatabaseHelper .GetConnection() )
+            {
+                connection .Open();
+
+                string sql = @"
+SELECT TOP 1
+CASE
+    WHEN TRY_CONVERT(INT, Course) IS NOT NULL THEN TRY_CONVERT(INT, Course)
+    WHEN Course LIKE N'%1%' THEN 1
+    WHEN Course LIKE N'%2%' THEN 2
+    WHEN Course LIKE N'%3%' THEN 3
+    WHEN Course LIKE N'%4%' THEN 4
+    WHEN Name LIKE N'%25%' THEN 1
+    WHEN Name LIKE N'%24%' THEN 2
+    WHEN Name LIKE N'%23%' THEN 3
+    WHEN Name LIKE N'%22%' THEN 4
+    ELSE NULL
+END AS CourseNumber
+FROM Groups
+WHERE Id = @GroupId";
+
+                using ( SqlCommand command = new SqlCommand(sql , connection) )
+                {
+                    command .Parameters .AddWithValue("@GroupId" , groupId);
+                    object value = command .ExecuteScalar();
+
+                    if ( value == null || value == DBNull .Value )
+                        return null;
+
+                    return Convert .ToInt32(value);
+                }
+            }
+        }
+
+        private int? TryGetPeriodNumber (DateTime? startDate , DateTime? endDate)
+        {
+            if ( !startDate .HasValue )
+                return null;
+
+            int month = startDate .Value .Month;
+
+            if ( month == 9 || month == 10 ) return 1;
+            if ( month == 11 || month == 12 ) return 2;
+            if ( month == 1 || month == 2 ) return 3;
+            if ( month >= 3 && month <= 5 ) return 4;
+
+            return null;
         }
 
         public GenerationResult GenerateSchedule (
@@ -466,6 +595,14 @@ ORDER BY ci.ItemIndex, ci.Name, t.FullName";
             bool considerCalendar)
         {
             var result = new GenerationResult();
+
+            EnsureGenerationRunSchema();
+            bool createdLocalRun = false;
+            if ( _currentGenerationRunId <= 0 )
+            {
+                _currentGenerationRunId = CreateGenerationRun(semester , academicYear , startDate , endDate , new List<int> { groupId });
+                createdLocalRun = true;
+            }
 
             var tasks = BuildLessonTasks(groupId , semester , academicYear , startDate , endDate);
 
@@ -652,6 +789,79 @@ ORDER BY se.ScheduleDate, se.LessonNumber";
             return result;
         }
 
+
+        private bool IsExternalPractice (string subjectIndex , string subjectName)
+        {
+            string value = ((subjectIndex ?? "") + " " + (subjectName ?? ""))
+                .Trim()
+                .ToUpperInvariant();
+
+            return value .StartsWith("ПП") ||
+                   value .StartsWith("ПДП") ||
+                   value .Contains("ПРОИЗВОДСТВЕННАЯ ПРАКТИКА") ||
+                   value .Contains("ПРЕДДИПЛОМНАЯ ПРАКТИКА");
+        }
+
+        private bool IsCollegePractice (string subjectIndex , string subjectName)
+        {
+            string value = ((subjectIndex ?? "") + " " + (subjectName ?? ""))
+                .Trim()
+                .ToUpperInvariant();
+
+            return value .StartsWith("УП") ||
+                   value .Contains("УЧЕБНАЯ ПРАКТИКА");
+        }
+
+        private bool IsTheoreticalPeriod (string periodType)
+        {
+            string value = (periodType ?? "") .Trim() .ToUpperInvariant();
+
+            return value .Contains("ТЕОРЕТ") ||
+                   value == "Т" ||
+                   value == "ТО";
+        }
+
+        private bool IsCollegePracticePeriod (string periodType)
+        {
+            string value = (periodType ?? "") .Trim() .ToUpperInvariant();
+
+            return value == "УП" ||
+                   value .StartsWith("УП ") ||
+                   value .Contains("УЧЕБНАЯ ПРАКТИКА");
+        }
+
+        private bool IsSlotSuitableForTask (LessonTask task , TimeSlot slot)
+        {
+            bool taskIsCollegePractice = IsCollegePractice(task .SubjectIndex , task .SubjectName);
+
+            if ( taskIsCollegePractice )
+                return slot .PeriodKind == "УП";
+
+            return slot .PeriodKind == "Теория";
+        }
+
+        private int GetMaxLessonsForSlot (TimeSlot slot)
+        {
+            if ( slot == null )
+                return MaxLessonsPerDay;
+
+            if ( slot .PeriodKind == "УП" )
+            {
+                if ( slot .Date .DayOfWeek == DayOfWeek .Monday ||
+                     slot .Date .DayOfWeek == DayOfWeek .Friday )
+                    return 3;
+
+                return 4;
+            }
+
+            return MaxLessonsPerDay;
+        }
+
+        private bool IsLessonAllowedForSlot (TimeSlot slot)
+        {
+            return slot .LessonNumber <= GetMaxLessonsForSlot(slot);
+        }
+
         private List<LessonTask> BuildLessonTasks (int groupId , int semester , string academicYear , DateTime? startDate , DateTime? endDate)
         {
             var assignments = new List<LessonAssignmentInfo>();
@@ -696,6 +906,17 @@ ORDER BY ci.ItemIndex, ci.Name";
                             if ( lessonsCount <= 0 )
                                 continue;
 
+                            string subjectIndex = reader["ItemIndex"] == DBNull .Value ? "" : reader["ItemIndex"] .ToString();
+                            string subjectName = reader["SubjectName"] == DBNull .Value ? "" : reader["SubjectName"] .ToString();
+
+                            /*
+                             * ПП и ПДП не ставятся в обычное расписание.
+                             * Назначенный преподаватель здесь нужен только для учёта руководителя практики,
+                             * поэтому такие записи не должны попадать ни в генерацию, ни в остатки Planner.
+                             */
+                            if ( IsExternalPractice(subjectIndex , subjectName) )
+                                continue;
+
                             assignments .Add(new LessonAssignmentInfo
                             {
                                 AssignmentId = Convert .ToInt32(reader["AssignmentId"]) ,
@@ -710,25 +931,32 @@ ORDER BY ci.ItemIndex, ci.Name";
                                 CurriculumItemId = Convert .ToInt32(reader["CurriculumItemId"]) ,
                                 Hours = hours ,
                                 LessonsCount = lessonsCount ,
-                                SubjectIndex = reader["ItemIndex"] == DBNull .Value ? "" : reader["ItemIndex"] .ToString() ,
-                                SubjectName = reader["SubjectName"] .ToString()
+                                SubjectIndex = subjectIndex ,
+                                SubjectName = subjectName
                             });
                         }
                     }
                 }
             }
 
-            int semesterWeeks = CountStudyWeeks(groupId , academicYear , semester , null , null);
-            int periodWeeks = CountStudyWeeks(groupId , academicYear , semester , startDate , endDate);
-
-            if ( semesterWeeks <= 0 )
-                semesterWeeks = periodWeeks;
-
-            if ( periodWeeks <= 0 )
-                periodWeeks = semesterWeeks;
-
             foreach ( var assignment in assignments )
             {
+                bool isCollegePractice = IsCollegePractice(assignment .SubjectIndex , assignment .SubjectName);
+
+                int semesterWeeks = isCollegePractice
+                    ? CountCollegePracticeWeeks(groupId , academicYear , semester , null , null)
+                    : CountStudyWeeks(groupId , academicYear , semester , null , null);
+
+                int periodWeeks = isCollegePractice
+                    ? CountCollegePracticeWeeks(groupId , academicYear , semester , startDate , endDate)
+                    : CountStudyWeeks(groupId , academicYear , semester , startDate , endDate);
+
+                if ( semesterWeeks <= 0 )
+                    semesterWeeks = periodWeeks;
+
+                if ( periodWeeks <= 0 )
+                    periodWeeks = semesterWeeks;
+
                 decimal plannedPeriodHours = assignment .Hours;
 
                 if ( semesterWeeks > 0 && periodWeeks > 0 && periodWeeks < semesterWeeks )
@@ -794,7 +1022,13 @@ ORDER BY ci.ItemIndex, ci.Name";
         private List<TimeSlot> BuildAvailableSlots (int groupId , string academicYear , int semester , DateTime? startDate , DateTime? endDate)
         {
             var slots = new List<TimeSlot>();
-            var periods = GetTheoreticalPeriods(groupId , academicYear , semester);
+
+            /*
+             * Для обычных дисциплин создаём слоты только по периодам теоретического обучения.
+             * Для УП создаём отдельные слоты по периодам учебной практики.
+             * ПП и ПДП здесь намеренно не используются: в этот период группа находится вне колледжа.
+             */
+            var periods = GetGenerationPeriods(groupId , academicYear , semester);
 
             foreach ( var period in periods )
             {
@@ -812,7 +1046,18 @@ ORDER BY ci.ItemIndex, ci.Name";
                     {
                         int weekNumber = period .StartWeek + ((date .Date - period .StartDate .Date) .Days / 7);
 
-                        for ( int lessonNumber = 1 ; lessonNumber <= MaxLessonsPerDay ; lessonNumber++ )
+                        var temporarySlot = new TimeSlot
+                        {
+                            Date = date .Date ,
+                            DayOfWeek = ConvertDayOfWeek(date) ,
+                            WeekNumber = weekNumber ,
+                            WeekType = GetWeekType(weekNumber) ,
+                            PeriodKind = period .PeriodKind
+                        };
+
+                        int maxLessonsForDay = GetMaxLessonsForSlot(temporarySlot);
+
+                        for ( int lessonNumber = 1 ; lessonNumber <= maxLessonsForDay ; lessonNumber++ )
                         {
                             slots .Add(new TimeSlot
                             {
@@ -820,7 +1065,8 @@ ORDER BY ci.ItemIndex, ci.Name";
                                 DayOfWeek = ConvertDayOfWeek(date) ,
                                 LessonNumber = lessonNumber ,
                                 WeekNumber = weekNumber ,
-                                WeekType = GetWeekType(weekNumber)
+                                WeekType = GetWeekType(weekNumber) ,
+                                PeriodKind = period .PeriodKind
                             });
                         }
                     }
@@ -846,7 +1092,7 @@ ORDER BY ci.ItemIndex, ci.Name";
             bool considerGroupConflicts ,
             bool considerWeeklyLoad)
         {
-            
+
             foreach ( bool allowSameSubjectNear in new[] { false , true } )
             {
                 var orderedSlots = slots
@@ -1112,7 +1358,14 @@ ORDER BY Number";
             if ( slot .DayOfWeek < 1 || slot .DayOfWeek > 5 )
                 return false;
 
-            if ( CountGroupLessonsInDay(task .GroupId , slot .Date , placedEntries) >= MaxLessonsPerDay )
+            if ( !IsSlotSuitableForTask(task , slot) )
+                return false;
+
+            if ( !IsLessonAllowedForSlot(slot) )
+                return false;
+
+            int maxLessonsForDay = GetMaxLessonsForSlot(slot);
+            if ( CountGroupLessonsInDay(task .GroupId , slot .Date , placedEntries) >= maxLessonsForDay )
                 return false;
 
             if ( considerWeeklyLoad &&
@@ -1270,6 +1523,7 @@ INSERT INTO ScheduleEntries
     Semester,
     CurriculumItemId,
     AssignmentId,
+    GenerationRunId,
     CreatedAt
 )
 OUTPUT INSERTED.Id
@@ -1291,6 +1545,7 @@ VALUES
     @Semester,
     @CurriculumItemId,
     @AssignmentId,
+    @GenerationRunId,
     GETDATE()
 )";
 
@@ -1321,6 +1576,7 @@ VALUES
                     command .Parameters .AddWithValue("@Semester" , semester);
                     command .Parameters .AddWithValue("@CurriculumItemId" , task .CurriculumItemId);
                     command .Parameters .AddWithValue("@AssignmentId" , task .AssignmentId);
+                    command .Parameters .AddWithValue("@GenerationRunId" , _currentGenerationRunId > 0 ? (object)_currentGenerationRunId : DBNull .Value);
 
                     return Convert .ToInt32(command .ExecuteScalar());
                 }
@@ -1328,6 +1584,51 @@ VALUES
         }
 
         private List<AcademicPeriodInfo> GetTheoreticalPeriods (
+            int groupId ,
+            string academicYear ,
+            int semester)
+        {
+            return GetAcademicPeriods(groupId , academicYear , semester)
+                .Where(x => IsTheoreticalPeriod(x .PeriodType))
+                .Select(x =>
+                {
+                    x .PeriodKind = "Теория";
+                    return x;
+                })
+                .ToList();
+        }
+
+        private List<AcademicPeriodInfo> GetCollegePracticePeriods (
+            int groupId ,
+            string academicYear ,
+            int semester)
+        {
+            return GetAcademicPeriods(groupId , academicYear , semester)
+                .Where(x => IsCollegePracticePeriod(x .PeriodType))
+                .Select(x =>
+                {
+                    x .PeriodKind = "УП";
+                    return x;
+                })
+                .ToList();
+        }
+
+        private List<AcademicPeriodInfo> GetGenerationPeriods (
+            int groupId ,
+            string academicYear ,
+            int semester)
+        {
+            var result = new List<AcademicPeriodInfo>();
+
+            result .AddRange(GetTheoreticalPeriods(groupId , academicYear , semester));
+            result .AddRange(GetCollegePracticePeriods(groupId , academicYear , semester));
+
+            return result
+                .OrderBy(x => x .StartDate)
+                .ToList();
+        }
+
+        private List<AcademicPeriodInfo> GetAcademicPeriods (
             int groupId ,
             string academicYear ,
             int semester)
@@ -1343,12 +1644,12 @@ SELECT
     acp.StartWeek,
     acp.EndWeek,
     acp.StartDate,
-    acp.EndDate
+    acp.EndDate,
+    acp.PeriodType
 FROM AcademicCalendarPeriods acp
 INNER JOIN AcademicCalendars ac ON ac.Id = acp.AcademicCalendarId
 WHERE acp.GroupId = @GroupId
   AND ac.AcademicYear = @AcademicYear
-  AND acp.PeriodType LIKE N'%Теорет%'
 ORDER BY acp.StartDate";
 
                 using ( SqlCommand command = new SqlCommand(query , connection) )
@@ -1371,7 +1672,8 @@ ORDER BY acp.StartDate";
                                 StartWeek = Convert .ToInt32(reader["StartWeek"]) ,
                                 EndWeek = Convert .ToInt32(reader["EndWeek"]) ,
                                 StartDate = startDate ,
-                                EndDate = endDate
+                                EndDate = endDate ,
+                                PeriodType = reader["PeriodType"] == DBNull .Value ? "" : reader["PeriodType"] .ToString()
                             });
                         }
                     }
@@ -1420,7 +1722,7 @@ ORDER BY acp.StartDate";
             DateTime date ,
             List<PlacedEntry> placedEntries)
         {
-            
+
             return placedEntries .Count(x =>
                 x .GroupId == groupId &&
                 x .ScheduleDate == date .Date);
@@ -1751,6 +2053,8 @@ WHERE GroupId = @GroupId
             if ( groupIds == null || groupIds .Count == 0 )
                 return result;
 
+            _currentGenerationRunId = CreateGenerationRun(semester , academicYear , startDate , endDate , groupIds);
+
             foreach ( int groupId in groupIds )
             {
                 string groupName = GetGroupNameById(groupId);
@@ -1819,6 +2123,7 @@ WHERE GroupId = @GroupId
                 }
             }
 
+            _currentGenerationRunId = 0;
             return result;
         }
 
@@ -1988,6 +2293,41 @@ WHERE GroupId = @GroupId
             return weekNumbers .Count;
         }
 
+
+        private int CountCollegePracticeWeeks (int groupId , string academicYear , int semester , DateTime? startDate , DateTime? endDate)
+        {
+            var periods = GetCollegePracticePeriods(groupId , academicYear , semester);
+            var weekNumbers = new HashSet<int>();
+
+            foreach ( var period in periods )
+            {
+                DateTime rangeStart = startDate .HasValue && startDate .Value .Date > period .StartDate .Date
+                    ? startDate .Value .Date
+                    : period .StartDate .Date;
+
+                DateTime rangeEnd = endDate .HasValue && endDate .Value .Date < period .EndDate .Date
+                    ? endDate .Value .Date
+                    : period .EndDate .Date;
+
+                if ( rangeStart > rangeEnd )
+                    continue;
+
+                DateTime date = rangeStart;
+                while ( date <= rangeEnd )
+                {
+                    if ( IsAllowedStudyDay(date) )
+                    {
+                        int weekNumber = period .StartWeek + ((date .Date - period .StartDate .Date) .Days / 7);
+                        weekNumbers .Add(weekNumber);
+                    }
+
+                    date = date .AddDays(1);
+                }
+            }
+
+            return weekNumbers .Count;
+        }
+
         private int CountAlreadyScheduledLessons (
             int assignmentId ,
             int groupId ,
@@ -2082,6 +2422,7 @@ WHERE GroupId = @GroupId
             public int LessonNumber { get; set; }
             public int WeekNumber { get; set; }
             public string WeekType { get; set; }
+            public string PeriodKind { get; set; }
         }
 
         private class PlacedEntry
@@ -2104,6 +2445,8 @@ WHERE GroupId = @GroupId
             public int EndWeek { get; set; }
             public DateTime StartDate { get; set; }
             public DateTime EndDate { get; set; }
+            public string PeriodType { get; set; }
+            public string PeriodKind { get; set; }
         }
     }
 }

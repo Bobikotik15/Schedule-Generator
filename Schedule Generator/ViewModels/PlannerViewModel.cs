@@ -19,14 +19,79 @@ namespace Schedule_Generator .ViewModels
         private PlannerAssignmentItem _selectedAssignment;
         private PlannerSlotItem _selectedSlot;
         private PlannerRoomItem _selectedRoom;
+        private PlannerScheduleEntryItem _selectedLesson;
+        private Teacher _selectedReplacementTeacher;
+        private PlannerRoomItem _selectedReplacementRoom;
+        private string _selectedReplacementType;
+        private string _selectedReplacementReason;
+        private string _replacementComment;
+        private DateTime _replacementDate;
+        private int _replacementPairNumber;
+        private DateTime _currentMonth;
         private string _statusText;
         private int _remainingCount;
+        private bool _isUnplacedTabSelected;
+        private bool _isReplacementTabSelected;
+        private bool _isDistance;
 
         public ObservableCollection<PlannerPeriodOption> Periods { get; set; }
         public ObservableCollection<SelectableGenerationGroup> Groups { get; set; }
         public ObservableCollection<PlannerAssignmentItem> Assignments { get; set; }
         public ObservableCollection<PlannerSlotItem> AvailableSlots { get; set; }
         public ObservableCollection<PlannerRoomItem> AvailableRooms { get; set; }
+        public ObservableCollection<PlannerMonthDayItem> MonthDays { get; set; }
+        public ObservableCollection<Teacher> Teachers { get; set; }
+        public ObservableCollection<PlannerRoomItem> Rooms { get; set; }
+        public ObservableCollection<string> ReplacementTypes { get; set; }
+        public ObservableCollection<string> ReplacementReasons { get; set; }
+        public ObservableCollection<PlannerReplacementItem> Replacements { get; set; }
+        public ObservableCollection<int> PairNumbers { get; set; }
+
+        public ICommand RefreshCommand { get; set; }
+        public ICommand SelectUnplacedTabCommand { get; set; }
+        public ICommand SelectReplacementTabCommand { get; set; }
+        public ICommand PlaceLessonCommand { get; set; }
+        public ICommand PreviousMonthCommand { get; set; }
+        public ICommand NextMonthCommand { get; set; }
+        public ICommand SelectLessonCommand { get; set; }
+        public ICommand SaveReplacementCommand { get; set; }
+        public ICommand CancelLessonCommand { get; set; }
+
+        public PlannerViewModel ( )
+        {
+            _service = new SchedulePlannerService();
+
+            Periods = new ObservableCollection<PlannerPeriodOption>();
+            Groups = new ObservableCollection<SelectableGenerationGroup>();
+            Assignments = new ObservableCollection<PlannerAssignmentItem>();
+            AvailableSlots = new ObservableCollection<PlannerSlotItem>();
+            AvailableRooms = new ObservableCollection<PlannerRoomItem>();
+            MonthDays = new ObservableCollection<PlannerMonthDayItem>();
+            Teachers = new ObservableCollection<Teacher>();
+            Rooms = new ObservableCollection<PlannerRoomItem>();
+            ReplacementTypes = new ObservableCollection<string>();
+            ReplacementReasons = new ObservableCollection<string>();
+            Replacements = new ObservableCollection<PlannerReplacementItem>();
+            PairNumbers = new ObservableCollection<int>();
+
+            RefreshCommand = new RelayCommand(parameter => RefreshAll());
+            SelectUnplacedTabCommand = new RelayCommand(parameter => SelectUnplacedTab());
+            SelectReplacementTabCommand = new RelayCommand(parameter => SelectReplacementTab());
+            PlaceLessonCommand = new RelayCommand(parameter => PlaceSelectedLesson());
+            PreviousMonthCommand = new RelayCommand(parameter => MoveMonth(-1));
+            NextMonthCommand = new RelayCommand(parameter => MoveMonth(1));
+            SelectLessonCommand = new RelayCommand(parameter => SelectLesson(parameter as PlannerScheduleEntryItem));
+            SaveReplacementCommand = new RelayCommand(parameter => SaveReplacement());
+            CancelLessonCommand = new RelayCommand(parameter => CancelSelectedLesson());
+
+            IsUnplacedTabSelected = true;
+            IsReplacementTabSelected = false;
+            ReplacementDate = DateTime .Today;
+            ReplacementPairNumber = 1;
+            CurrentMonth = new DateTime(DateTime .Today .Year , DateTime .Today .Month , 1);
+
+            LoadInitialData();
+        }
 
         public string CurrentAcademicYear
         {
@@ -40,7 +105,11 @@ namespace Schedule_Generator .ViewModels
             set
             {
                 if ( SetProperty(ref _selectedPeriod , value) )
-                    ReloadAssignments();
+                {
+                    if ( value != null )
+                        CurrentMonth = new DateTime(value .StartDate .Year , value .StartDate .Month , 1);
+                    RefreshAll();
+                }
             }
         }
 
@@ -50,7 +119,7 @@ namespace Schedule_Generator .ViewModels
             set
             {
                 if ( SetProperty(ref _selectedGroup , value) )
-                    ReloadAssignments();
+                    RefreshAll();
             }
         }
 
@@ -80,6 +149,76 @@ namespace Schedule_Generator .ViewModels
             set { SetProperty(ref _selectedRoom , value); }
         }
 
+        public PlannerScheduleEntryItem SelectedLesson
+        {
+            get { return _selectedLesson; }
+            set
+            {
+                if ( SetProperty(ref _selectedLesson , value) )
+                    FillReplacementPanelFromLesson(value);
+            }
+        }
+
+        public Teacher SelectedReplacementTeacher
+        {
+            get { return _selectedReplacementTeacher; }
+            set { SetProperty(ref _selectedReplacementTeacher , value); }
+        }
+
+        public PlannerRoomItem SelectedReplacementRoom
+        {
+            get { return _selectedReplacementRoom; }
+            set { SetProperty(ref _selectedReplacementRoom , value); }
+        }
+
+        public string SelectedReplacementType
+        {
+            get { return _selectedReplacementType; }
+            set { SetProperty(ref _selectedReplacementType , value); }
+        }
+
+        public string SelectedReplacementReason
+        {
+            get { return _selectedReplacementReason; }
+            set { SetProperty(ref _selectedReplacementReason , value); }
+        }
+
+        public string ReplacementComment
+        {
+            get { return _replacementComment; }
+            set { SetProperty(ref _replacementComment , value); }
+        }
+
+        public DateTime ReplacementDate
+        {
+            get { return _replacementDate; }
+            set { SetProperty(ref _replacementDate , value); }
+        }
+
+        public int ReplacementPairNumber
+        {
+            get { return _replacementPairNumber; }
+            set { SetProperty(ref _replacementPairNumber , value); }
+        }
+
+        public DateTime CurrentMonth
+        {
+            get { return _currentMonth; }
+            set
+            {
+                if ( SetProperty(ref _currentMonth , value) )
+                {
+                    OnPropertyChanged(nameof(CurrentMonthTitle));
+                    LoadReplacementCalendar();
+                }
+            }
+        }
+
+        public string CurrentMonthTitle
+        {
+            get { return CurrentMonth .ToString("MMMM yyyy"); }
+        }
+
         public string StatusText
         {
             get { return _statusText; }
@@ -92,23 +231,22 @@ namespace Schedule_Generator .ViewModels
             set { SetProperty(ref _remainingCount , value); }
         }
 
-        public ICommand RefreshCommand { get; set; }
-        public ICommand PlaceLessonCommand { get; set; }
-
-        public PlannerViewModel ( )
+        public bool IsUnplacedTabSelected
         {
-            _service = new SchedulePlannerService();
+            get { return _isUnplacedTabSelected; }
+            set { SetProperty(ref _isUnplacedTabSelected , value); }
+        }
 
-            Periods = new ObservableCollection<PlannerPeriodOption>();
-            Groups = new ObservableCollection<SelectableGenerationGroup>();
-            Assignments = new ObservableCollection<PlannerAssignmentItem>();
-            AvailableSlots = new ObservableCollection<PlannerSlotItem>();
-            AvailableRooms = new ObservableCollection<PlannerRoomItem>();
+        public bool IsReplacementTabSelected
+        {
+            get { return _isReplacementTabSelected; }
+            set { SetProperty(ref _isReplacementTabSelected , value); }
+        }
 
-            RefreshCommand = new RelayCommand(parameter => ReloadAssignments());
-            PlaceLessonCommand = new RelayCommand(parameter => PlaceSelectedLesson());
-
-            LoadInitialData();
+        public bool IsDistance
+        {
+            get { return _isDistance; }
+            set { SetProperty(ref _isDistance , value); }
         }
 
         private void LoadInitialData ( )
@@ -116,14 +254,52 @@ namespace Schedule_Generator .ViewModels
             try
             {
                 CurrentAcademicYear = GetCurrentAcademicYear();
+                LoadDictionaries();
                 LoadPeriods();
                 LoadGroups();
-                StatusText = "Выберите период, группу и неразмещённый предмет. Планировщик покажет свободные слоты и кабинеты.";
+                RefreshAll();
             }
             catch ( Exception ex )
             {
                 StatusText = "Ошибка открытия планировщика: " + ex .Message;
+                MessageBox .Show(StatusText , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Error);
             }
+        }
+
+        private void LoadDictionaries ( )
+        {
+            Teachers .Clear();
+            foreach ( Teacher teacher in _service .GetTeachers() )
+                Teachers .Add(teacher);
+
+            Rooms .Clear();
+            foreach ( PlannerRoomItem room in _service .GetRooms() )
+                Rooms .Add(room);
+
+            ReplacementTypes .Clear();
+            ReplacementTypes .Add("Изменить пару");
+            ReplacementTypes .Add("Замена преподавателя");
+            ReplacementTypes .Add("Замена кабинета");
+            ReplacementTypes .Add("Дистанционно");
+            ReplacementTypes .Add("Отменить пару");
+
+            ReplacementReasons .Clear();
+            ReplacementReasons .Add("Больничный");
+            ReplacementReasons .Add("Командировка");
+            ReplacementReasons .Add("Семейные обстоятельства");
+            ReplacementReasons .Add("Производственная необходимость");
+            ReplacementReasons .Add("Дистанционный формат");
+            ReplacementReasons .Add("Другое");
+
+            PairNumbers .Clear();
+            PairNumbers .Add(1);
+            PairNumbers .Add(2);
+            PairNumbers .Add(3);
+            PairNumbers .Add(4);
+            PairNumbers .Add(5);
+
+            SelectedReplacementType = ReplacementTypes .FirstOrDefault();
+            SelectedReplacementReason = ReplacementReasons .FirstOrDefault();
         }
 
         private void LoadPeriods ( )
@@ -134,61 +310,44 @@ namespace Schedule_Generator .ViewModels
             if ( startYear <= 0 )
                 startYear = DateTime .Today .Month >= 9 ? DateTime .Today .Year : DateTime .Today .Year - 1;
 
-            Periods .Add(new PlannerPeriodOption
-            {
-                Key = "P1" ,
-                PeriodNumber = 1 ,
-                DisplayName = "1 период: сентябрь — октябрь" ,
-                Description = "Первый период учебного года" ,
-                StartDate = new DateTime(startYear , 9 , 1) ,
-                EndDate = new DateTime(startYear , 10 , 31) ,
-                SemesterNumber = 1
-            });
+            Periods .Add(new PlannerPeriodOption { Key = "P1" , PeriodNumber = 1 , DisplayName = "1 период: сентябрь — октябрь" , Description = "Первый период учебного года" , StartDate = new DateTime(startYear , 9 , 1) , EndDate = new DateTime(startYear , 10 , 31) , SemesterNumber = 1 });
+            Periods .Add(new PlannerPeriodOption { Key = "P2" , PeriodNumber = 2 , DisplayName = "2 период: ноябрь — декабрь" , Description = "Второй период первого семестра" , StartDate = new DateTime(startYear , 11 , 1) , EndDate = new DateTime(startYear , 12 , 31) , SemesterNumber = 1 });
+            Periods .Add(new PlannerPeriodOption { Key = "P3" , PeriodNumber = 3 , DisplayName = "3 период: январь — февраль" , Description = "Первый период второго семестра" , StartDate = new DateTime(startYear + 1 , 1 , 1) , EndDate = new DateTime(startYear + 1 , 2 , DateTime .DaysInMonth(startYear + 1 , 2)) , SemesterNumber = 2 });
+            Periods .Add(new PlannerPeriodOption { Key = "P4" , PeriodNumber = 4 , DisplayName = "4 период: март — май" , Description = "Заключительный период учебного года" , StartDate = new DateTime(startYear + 1 , 3 , 1) , EndDate = new DateTime(startYear + 1 , 5 , 31) , SemesterNumber = 2 });
 
-            Periods .Add(new PlannerPeriodOption
-            {
-                Key = "P2" ,
-                PeriodNumber = 2 ,
-                DisplayName = "2 период: ноябрь — декабрь" ,
-                Description = "Второй период первого семестра" ,
-                StartDate = new DateTime(startYear , 11 , 1) ,
-                EndDate = new DateTime(startYear , 12 , 31) ,
-                SemesterNumber = 1
-            });
-
-            Periods .Add(new PlannerPeriodOption
-            {
-                Key = "P3" ,
-                PeriodNumber = 3 ,
-                DisplayName = "3 период: январь — февраль" ,
-                Description = "Первый период второго семестра" ,
-                StartDate = new DateTime(startYear + 1 , 1 , 1) ,
-                EndDate = new DateTime(startYear + 1 , 2 , DateTime .DaysInMonth(startYear + 1 , 2)) ,
-                SemesterNumber = 2
-            });
-
-            Periods .Add(new PlannerPeriodOption
-            {
-                Key = "P4" ,
-                PeriodNumber = 4 ,
-                DisplayName = "4 период: март — май" ,
-                Description = "Заключительный период учебного года" ,
-                StartDate = new DateTime(startYear + 1 , 3 , 1) ,
-                EndDate = new DateTime(startYear + 1 , 5 , 31) ,
-                SemesterNumber = 2
-            });
-
-            DateTime today = DateTime .Today;
-            SelectedPeriod = Periods .FirstOrDefault(x => today >= x .StartDate && today <= x .EndDate) ?? Periods .FirstOrDefault();
+            SelectedPeriod = Periods .FirstOrDefault();
         }
 
         private void LoadGroups ( )
         {
             Groups .Clear();
-            foreach ( var group in _service .GetGroups() )
+
+            foreach ( SelectableGenerationGroup group in _service .GetGroups() )
                 Groups .Add(group);
 
             SelectedGroup = Groups .FirstOrDefault();
+        }
+
+        private void RefreshAll ( )
+        {
+            ReloadAssignments();
+            LoadReplacementCalendar();
+            LoadReplacementList();
+        }
+
+        private void SelectUnplacedTab ( )
+        {
+            IsUnplacedTabSelected = true;
+            IsReplacementTabSelected = false;
+            ReloadAssignments();
+        }
+
+        private void SelectReplacementTab ( )
+        {
+            IsUnplacedTabSelected = false;
+            IsReplacementTabSelected = true;
+            LoadReplacementCalendar();
+            LoadReplacementList();
         }
 
         private void ReloadAssignments ( )
@@ -206,7 +365,8 @@ namespace Schedule_Generator .ViewModels
 
             try
             {
-                int semester = CalculateSemesterForGroup(SelectedGroup);
+                int semester = CalculateSemesterForGroup(SelectedGroup , SelectedPeriod);
+
                 var items = _service .GetAssignmentsWithRemaining(
                     SelectedGroup .Id ,
                     semester ,
@@ -214,15 +374,15 @@ namespace Schedule_Generator .ViewModels
                     SelectedPeriod .StartDate ,
                     SelectedPeriod .EndDate);
 
-                foreach ( var item in items .Where(x => x .RemainingLessons > 0) .OrderByDescending(x => x .RemainingLessons) .ThenBy(x => x .SubjectName) )
+                foreach ( PlannerAssignmentItem item in items .OrderByDescending(x => x .RemainingLessons) .ThenBy(x => x .SubjectName) )
                     Assignments .Add(item);
 
                 RemainingCount = Assignments .Sum(x => x .RemainingLessons);
-                StatusText = "Загружено предметов с остатком: " + Assignments .Count + ". Осталось разместить пар: " + RemainingCount + ".";
+                StatusText = "Осталось разместить пар: " + RemainingCount + ".";
             }
             catch ( Exception ex )
             {
-                StatusText = "Ошибка загрузки остатков: " + ex .Message;
+                StatusText = "Ошибка загрузки неразмещённых пар: " + ex .Message;
                 MessageBox .Show(StatusText , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Error);
             }
         }
@@ -245,14 +405,14 @@ namespace Schedule_Generator .ViewModels
                     SelectedPeriod .StartDate ,
                     SelectedPeriod .EndDate);
 
-                foreach ( var slot in slots )
+                foreach ( PlannerSlotItem slot in slots )
                     AvailableSlots .Add(slot);
 
                 StatusText = "Найдено свободных слотов: " + AvailableSlots .Count + ".";
             }
             catch ( Exception ex )
             {
-                StatusText = "Ошибка поиска слотов: " + ex .Message;
+                StatusText = "Ошибка поиска свободных слотов: " + ex .Message;
                 MessageBox .Show(StatusText , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Error);
             }
         }
@@ -271,14 +431,12 @@ namespace Schedule_Generator .ViewModels
                     SelectedSlot .Date ,
                     SelectedSlot .LessonNumber ,
                     CurrentAcademicYear ,
-                    SelectedAssignment .Semester ,
                     SelectedAssignment .PriorityRoomId);
 
-                foreach ( var room in rooms )
+                foreach ( PlannerRoomItem room in rooms )
                     AvailableRooms .Add(room);
 
                 SelectedRoom = AvailableRooms .FirstOrDefault();
-                StatusText = "Свободных кабинетов для выбранного слота: " + AvailableRooms .Count + ".";
             }
             catch ( Exception ex )
             {
@@ -307,28 +465,178 @@ namespace Schedule_Generator .ViewModels
                 return;
             }
 
-            string question = "Разместить занятие?\n\n" +
-                              SelectedAssignment .GroupName + "\n" +
-                              SelectedAssignment .SubjectName + "\n" +
-                              SelectedSlot .DisplayText + "\n" +
-                              "Кабинет: " + SelectedRoom .DisplayText;
+            try
+            {
+                _service .PlaceLessonManually(SelectedAssignment , SelectedSlot , SelectedRoom , CurrentAcademicYear);
+                MessageBox .Show("Пара успешно размещена." , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Information);
+                RefreshAll();
+            }
+            catch ( Exception ex )
+            {
+                MessageBox .Show("Ошибка размещения пары: " + ex .Message , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Error);
+            }
+        }
 
-            var answer = MessageBox .Show(question , "Ручное размещение" , MessageBoxButton .YesNo , MessageBoxImage .Question);
+        private void LoadReplacementCalendar ( )
+        {
+            MonthDays .Clear();
+            SelectedLesson = null;
+
+            if ( SelectedGroup == null )
+                return;
+
+            try
+            {
+                DateTime monthStart = new DateTime(CurrentMonth .Year , CurrentMonth .Month , 1);
+                DateTime monthEnd = new DateTime(CurrentMonth .Year , CurrentMonth .Month , DateTime .DaysInMonth(CurrentMonth .Year , CurrentMonth .Month));
+
+                var entries = _service .GetScheduleForPeriod(SelectedGroup .Id , CurrentAcademicYear , monthStart , monthEnd);
+
+                DateTime date = monthStart;
+                while ( date <= monthEnd )
+                {
+                    if ( IsStudyDay(date) )
+                    {
+                        var dayEntries = entries .Where(x => x .ScheduleDate .Date == date .Date) .ToList();
+                        MonthDays .Add(_service .CreateMonthDay(date , dayEntries));
+                    }
+
+                    date = date .AddDays(1);
+                }
+            }
+            catch ( Exception ex )
+            {
+                StatusText = "Ошибка загрузки календаря замен: " + ex .Message;
+                MessageBox .Show(StatusText , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Error);
+            }
+        }
+
+        private void LoadReplacementList ( )
+        {
+            Replacements .Clear();
+
+            try
+            {
+                DateTime monthStart = new DateTime(CurrentMonth .Year , CurrentMonth .Month , 1);
+                DateTime monthEnd = new DateTime(CurrentMonth .Year , CurrentMonth .Month , DateTime .DaysInMonth(CurrentMonth .Year , CurrentMonth .Month));
+                int? groupId = SelectedGroup == null ? (int?)null : SelectedGroup .Id;
+
+                foreach ( PlannerReplacementItem item in _service .GetReplacements(monthStart , monthEnd , groupId) )
+                    Replacements .Add(item);
+            }
+            catch
+            {
+                // Список замен не должен ломать открытие модуля.
+            }
+        }
+
+        private void MoveMonth (int offset)
+        {
+            CurrentMonth = CurrentMonth .AddMonths(offset);
+        }
+
+        private void SelectLesson (PlannerScheduleEntryItem lesson)
+        {
+            if ( lesson != null )
+                SelectedLesson = lesson;
+        }
+
+        private void FillReplacementPanelFromLesson (PlannerScheduleEntryItem lesson)
+        {
+            if ( lesson == null )
+                return;
+
+            ReplacementDate = lesson .ScheduleDate;
+            ReplacementPairNumber = lesson .LessonNumber;
+            SelectedReplacementTeacher = Teachers .FirstOrDefault(x => x .Id == lesson .TeacherId);
+            SelectedReplacementRoom = lesson .RoomId .HasValue ? Rooms .FirstOrDefault(x => x .Id == lesson .RoomId .Value) : null;
+            IsDistance = lesson .IsDistance;
+            ReplacementComment = lesson .Notes;
+            SelectedReplacementType = ReplacementTypes .FirstOrDefault();
+            SelectedReplacementReason = ReplacementReasons .FirstOrDefault();
+        }
+
+        private void SaveReplacement ( )
+        {
+            if ( SelectedLesson == null )
+            {
+                MessageBox .Show("Выберите пару в календаре." , "Замены" , MessageBoxButton .OK , MessageBoxImage .Warning);
+                return;
+            }
+
+            try
+            {
+                int? teacherId = SelectedReplacementTeacher == null ? (int?)null : SelectedReplacementTeacher .Id;
+                int? roomId = SelectedReplacementRoom == null ? (int?)null : SelectedReplacementRoom .Id;
+
+                _service .SaveReplacement(
+                    SelectedLesson ,
+                    SelectedReplacementType ,
+                    SelectedReplacementReason ,
+                    ReplacementDate ,
+                    ReplacementPairNumber ,
+                    teacherId ,
+                    roomId ,
+                    IsDistance ,
+                    ReplacementComment ,
+                    CurrentAcademicYear);
+
+                MessageBox .Show("Изменение сохранено." , "Замены" , MessageBoxButton .OK , MessageBoxImage .Information);
+                LoadReplacementCalendar();
+                LoadReplacementList();
+            }
+            catch ( Exception ex )
+            {
+                MessageBox .Show("Ошибка сохранения замены: " + ex .Message , "Замены" , MessageBoxButton .OK , MessageBoxImage .Error);
+            }
+        }
+
+        private void CancelSelectedLesson ( )
+        {
+            if ( SelectedLesson == null )
+            {
+                MessageBox .Show("Выберите пару в календаре." , "Замены" , MessageBoxButton .OK , MessageBoxImage .Warning);
+                return;
+            }
+
+            var answer = MessageBox .Show("Отменить выбранную пару?" , "Замены" , MessageBoxButton .YesNo , MessageBoxImage .Question);
             if ( answer != MessageBoxResult .Yes )
                 return;
 
             try
             {
-                _service .PlaceLessonManually(SelectedAssignment , SelectedSlot , SelectedRoom , CurrentAcademicYear);
-                StatusText = "Пара размещена вручную: " + SelectedAssignment .SubjectName + ".";
-                MessageBox .Show("Пара успешно добавлена в расписание." , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Information);
-                ReloadAssignments();
+                _service .SaveReplacement(
+                    SelectedLesson ,
+                    "Отменить пару" ,
+                    SelectedReplacementReason ,
+                    SelectedLesson .ScheduleDate ,
+                    SelectedLesson .LessonNumber ,
+                    null ,
+                    null ,
+                    false ,
+                    ReplacementComment ,
+                    CurrentAcademicYear);
+
+                MessageBox .Show("Пара отменена." , "Замены" , MessageBoxButton .OK , MessageBoxImage .Information);
+                LoadReplacementCalendar();
+                LoadReplacementList();
             }
             catch ( Exception ex )
             {
-                StatusText = "Ошибка ручного размещения: " + ex .Message;
-                MessageBox .Show(StatusText , "Планировщик" , MessageBoxButton .OK , MessageBoxImage .Error);
+                MessageBox .Show("Ошибка отмены пары: " + ex .Message , "Замены" , MessageBoxButton .OK , MessageBoxImage .Error);
             }
+        }
+
+        private int CalculateSemesterForGroup (SelectableGenerationGroup group , PlannerPeriodOption period)
+        {
+            int course = group == null ? 1 : (group .Course ?? 1);
+            int semesterInYear = period == null ? 1 : (period .SemesterNumber ?? 1);
+            return ((course - 1) * 2) + semesterInYear;
+        }
+
+        private bool IsStudyDay (DateTime date)
+        {
+            return date .DayOfWeek >= DayOfWeek .Monday && date .DayOfWeek <= DayOfWeek .Friday;
         }
 
         private string GetCurrentAcademicYear ( )
@@ -340,50 +648,12 @@ namespace Schedule_Generator .ViewModels
 
         private int ParseAcademicStartYear (string academicYear)
         {
-            if ( string .IsNullOrWhiteSpace(academicYear) ) return 0;
+            if ( string .IsNullOrWhiteSpace(academicYear) )
+                return 0;
+
             string[] parts = academicYear .Split('-');
             int value;
             return int .TryParse(parts[0] , out value) ? value : 0;
-        }
-
-        private int CalculateSemesterForGroup (SelectableGenerationGroup group)
-        {
-            int course = CalculateCourseByGroupName(group .Name);
-            bool firstSemester = SelectedPeriod == null || SelectedPeriod .SemesterNumber == 1;
-            return firstSemester ? course * 2 - 1 : course * 2;
-        }
-
-        private int CalculateCourseByGroupName (string groupName)
-        {
-            int admissionYear = TryGetAdmissionYear(groupName);
-            int academicStartYear = ParseAcademicStartYear(CurrentAcademicYear);
-
-            if ( admissionYear > 0 && academicStartYear > 0 )
-            {
-                int course = academicStartYear - admissionYear + 1;
-                if ( course < 1 ) course = 1;
-                if ( course > 4 ) course = 4;
-                return course;
-            }
-
-            return 1;
-        }
-
-        private int TryGetAdmissionYear (string groupName)
-        {
-            if ( string .IsNullOrWhiteSpace(groupName) ) return 0;
-
-            for ( int i = 0 ; i < groupName .Length - 1 ; i++ )
-            {
-                if ( char .IsDigit(groupName[i]) && char .IsDigit(groupName[i + 1]) )
-                {
-                    int value;
-                    if ( int .TryParse(groupName .Substring(i , 2) , out value) )
-                        return 2000 + value;
-                }
-            }
-
-            return 0;
         }
     }
 }

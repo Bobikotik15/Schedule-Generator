@@ -7,6 +7,14 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Schedule Generator", "Sched
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Schedule_Generator.Import", "..\Schedule_Generator.Import\Schedule_Generator.Import\Schedule_Generator.Import.csproj", "{A66ED97E-8448-45FD-8423-FEA5EC0BB03C}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Элементы решения", "Элементы решения", "{754FC069-D67B-A9D7-50A1-8D1CA196D8F1}"
+	ProjectSection(SolutionItems) = preProject
+		..\..\..\Downloads\иконка-приложения (3).ico = ..\..\..\Downloads\иконка-приложения (3).ico
+		..\..\..\Downloads\иконка-приложения.ico = ..\..\..\Downloads\иконка-приложения.ico
+		..\..\..\Downloads\иконка-приложения_1 (1).ico = ..\..\..\Downloads\иконка-приложения_1 (1).ico
+		..\..\..\Downloads\иконка-приложения_1 (2).ico = ..\..\..\Downloads\иконка-приложения_1 (2).ico
+	EndProjectSection
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
